@@ -1,0 +1,7 @@
+Type,SKU,Name,Published,Visibility in catalog,Short description,In stock?,Stock,Regular price,Categories
+simple,mug,Travel mug,1,visible,A 350 mL mug with a lid and a wide handle for cold mornings.,1,3,18.00,Drinkware
+simple,pack,Daypack,1,visible,"Room for a rain jacket, a packed lunch and a trail map.",1,6,68.00,Gear
+simple,cap,Field cap,1,visible,A curved brim shades your eyes on sunny stretches of trail.,1,10,26.00,Apparel
+simple,bottle,Trail bottle,1,visible,A 750 mL steel bottle with a loop for clipping to your pack.,1,8,28.50,Drinkware
+simple,lantern,Camp lantern,1,visible,Hang it in the tent or set it on the picnic table after dark.,1,4,36.00,Gear
+simple,socks,Hiking socks,1,visible,A soft wool blend with extra cushioning under the heel.,0,0,14.00,Apparel

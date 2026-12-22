@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ item.product }}{% endblock %}
+{% block main %}
+<a class="back" href="/">← All gear</a>
+<div class="detail">
+  <div class="art" data-art="{{ item.sku | art }}"><img src="/assets/{{ item.sku | art }}" width="480" height="400" alt=""></div>
+  <section>
+    <p class="kicker">{{ item.category }}</p>
+    <h1>{{ item.product }}</h1>
+    <p class="price">{{ item.unit_price_cents | cad }} CAD</p>
+    <p>{{ description }}</p>
+    <p class="stock {{ 'empty' if not item.online }}">{{ item.online ~ ' available for pickup' if item.online else 'Sold out' }}</p>
+    {% if item.walk_ins %}<p class="muted">We save one extra unit for walk-ins.</p>{% endif %}
+    {% if item.remaining %}
+    <form method="post" action="/cart/add">
+      <input type="hidden" name="sku" value="{{ item.sku }}">
+      <input type="hidden" name="revision" value="{{ revision }}">
+      <label>Quantity <input type="number" name="quantity" min="1" max="{{ item.remaining }}" value="1" required></label>
+      <button>Add to cart</button>
+    </form>
+    {% elif item.online %}<a class="button" href="/cart">View cart</a>{% endif %}
+  </section>
+</div>
+{% endblock %}

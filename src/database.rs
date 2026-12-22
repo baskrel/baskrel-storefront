@@ -1,0 +1,213 @@
+//! A local development database. Only a private Unix socket is opened.
+//! Avoid connecting to the developer's other PostgreSQL instances.
+use crate::{catalogue::Product, shop::Quote};
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+use tempfile::TempDir;
+
+pub struct Database {
+    bin: PathBuf,
+    data: PathBuf,
+    socket: TempDir,
+    catalogue: String,
+}
+
+pub fn tools() -> Option<PathBuf> {
+    if !cfg!(unix) {
+        return None;
+    }
+    let mut paths: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
+    if let Ok(output) = Command::new("pg_config").arg("--bindir").output()
+        && output.status.success()
+    {
+        paths.push(PathBuf::from(
+            String::from_utf8_lossy(&output.stdout).trim(),
+        ));
+    }
+    for version in (15..=19).rev() {
+        for prefix in ["/opt/homebrew", "/usr/local"] {
+            paths.push(format!("{prefix}/opt/postgresql@{version}/bin").into());
+        }
+        paths.push(format!("/usr/lib/postgresql/{version}/bin").into());
+    }
+    paths.into_iter().find(|dir| {
+        dir.is_absolute()
+            && ["psql", "initdb", "pg_ctl", "postgres"]
+                .iter()
+                .all(|tool| dir.join(tool).is_file())
+    })
+}
+
+fn tool(bin: &Path, command: &str) -> Command {
+    let mut cmd = Command::new(bin.join(command));
+    // Don't inherit service names, credentials, connection options or startup files.
+    cmd.env_clear()
+        .env("LC_ALL", "C")
+        .env("PATH", "/usr/bin:/bin");
+    cmd
+}
+
+fn run(cmd: &mut Command) -> Result<(), String> {
+    let result = cmd
+        .output()
+        .map_err(|e| format!("Cannot run {:?}: {e}", cmd.get_program()))?;
+    if !result.status.success() {
+        return Err(format!(
+            "{:?} failed: {}",
+            cmd.get_program(),
+            String::from_utf8_lossy(&result.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+impl Database {
+    pub fn open(root: &Path, csv: &[u8]) -> Result<Self, String> {
+        let bin = tools().ok_or(
+            "Install the PostgreSQL server tools or use import-demo for in-memory checkout.",
+        )?;
+        let data = std::path::absolute(root)
+            .map_err(|e| e.to_string())?
+            .join("pgdata");
+        if root.is_symlink() || data.is_symlink() {
+            return Err("Refusing symlinked database storage".into());
+        }
+        fs::create_dir_all(root).map_err(|e| e.to_string())?;
+        if !data.exists() {
+            let staging = tempfile::tempdir_in(root).map_err(|e| e.to_string())?;
+            run(tool(&bin, "initdb")
+                .args([
+                    "--auth-local=trust",
+                    "--auth-host=reject",
+                    "--encoding=UTF8",
+                    "--no-locale",
+                    "-U",
+                    "baskrel",
+                    "-D",
+                ])
+                .arg(staging.path()))?;
+            fs::rename(staging.path(), &data).map_err(|e| format!("Creating database: {e}"))?;
+        }
+        // Keep the socket path short enough for macOS. Generated names are shell safe.
+        let socket = tempfile::Builder::new()
+            .prefix("baskrel-")
+            .tempdir_in("/tmp")
+            .map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(socket.path(), fs::Permissions::from_mode(0o700))
+                .map_err(|e| e.to_string())?;
+        }
+        let options = format!(
+            "-c listen_addresses='' -c unix_socket_directories={} -c unix_socket_permissions=0700",
+            socket.path().display()
+        );
+        run(tool(&bin, "pg_ctl")
+            .arg("-D")
+            .arg(&data)
+            .arg("-l")
+            .arg(data.join("development.log"))
+            .arg("-o")
+            .arg(options)
+            .args(["-w", "-t", "15", "start"]))?;
+        let db = Self {
+            bin,
+            data,
+            socket,
+            catalogue: format!("{:x}", Sha256::digest(csv)),
+        };
+        db.query(include_str!("../migrations/001_orders.sql"), &[])?;
+        Ok(db)
+    }
+
+    fn query(&self, sql: &str, params: &[(&str, String)]) -> Result<String, String> {
+        let mut cmd = tool(&self.bin, "psql");
+        cmd.args(["-XqAtw", "-h"])
+            .arg(self.socket.path())
+            .args([
+                "-U",
+                "baskrel",
+                "-d",
+                "postgres",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-v",
+            ])
+            .arg(format!("catalogue={}", self.catalogue));
+        for (key, value) in params {
+            cmd.arg("-v").arg(format!("{key}={value}"));
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(sql.as_bytes())
+            .map_err(|e| e.to_string())?;
+        let result = child.wait_with_output().map_err(|e| e.to_string())?;
+        if !result.status.success() {
+            return Err(String::from_utf8_lossy(&result.stderr).trim().into());
+        }
+        String::from_utf8(result.stdout).map_err(|e| e.to_string())
+    }
+
+    pub fn record(&self, number: u64, pickup: &str, order: &Quote) -> Result<(), String> {
+        let receipt = serde_json::to_string(order).map_err(|e| e.to_string())?;
+        self.query("INSERT INTO pickup_orders (catalogue,number,pickup,receipt) VALUES (:'catalogue', :'number', :'pickup', :'receipt');",
+        &[("number",number.to_string()),("pickup",pickup.to_owned()),("receipt",receipt)])?;
+        Ok(())
+    }
+
+    pub fn restore(&self, products: &mut [Product]) -> Result<u64, String> {
+        let data = self.query(
+            "SELECT COALESCE(MAX(number),1000)+1 FROM pickup_orders WHERE catalogue=:'catalogue';
+            SELECT line->>'sku', SUM((line->>'quantity')::bigint)
+            FROM pickup_orders, jsonb_array_elements(receipt->'lines') AS line
+            WHERE catalogue=:'catalogue' GROUP BY line->>'sku';",
+            &[],
+        )?;
+        let mut lines = data.lines();
+        let next = lines
+            .next()
+            .and_then(|id| id.parse().ok())
+            .ok_or("Invalid order sequence")?;
+        for line in lines {
+            let (sku, qty) = line.split_once('|').ok_or("Invalid order history")?;
+            let item = products
+                .iter_mut()
+                .find(|p| p.sku == sku)
+                .ok_or("Unknown SKU in order history")?;
+            let sold = qty
+                .parse::<u32>()
+                .map_err(|_| "Invalid quantity in history")?;
+            item.on_hand = item
+                .on_hand
+                .checked_sub(sold)
+                .ok_or("Recorded orders exceed stock")?;
+        }
+        Ok(next)
+    }
+}
+
+impl Drop for Database {
+    fn drop(&mut self) {
+        if let Err(error) = run(tool(&self.bin, "pg_ctl")
+            .arg("-D")
+            .arg(&self.data)
+            .args(["-w", "-m", "fast", "stop"]))
+        {
+            eprintln!("Could not stop the development database: {error}");
+        }
+    }
+}

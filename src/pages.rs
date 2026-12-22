@@ -1,0 +1,150 @@
+//! The shared page context and the data specific to each HTML view.
+use crate::{
+    assets,
+    catalogue::Product,
+    dev,
+    session::Session,
+    shop::{Error, Shop, Stock},
+};
+use axum::http::StatusCode;
+use minijinja::{Environment, context};
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Search {
+    q: String,
+    category: String,
+}
+
+impl Search {
+    fn matches(&self, product: &Product, query: &str) -> bool {
+        (self.category.is_empty() || self.category == product.category)
+            && (product.name.to_lowercase().contains(query)
+                || product.sku.to_lowercase().contains(query))
+    }
+}
+
+#[derive(Serialize)]
+struct Listing<'a> {
+    #[serde(flatten)]
+    stock: Stock<'a>,
+    category: &'a str,
+    remaining: u32,
+}
+
+fn listing<'a>(product: &'a Product, session: &Session) -> Listing<'a> {
+    let stock = product.stock();
+    Listing {
+        remaining: stock
+            .online
+            .saturating_sub(session.cart.quantity(&product.sku)),
+        category: &product.category,
+        stock,
+    }
+}
+
+pub enum Page {
+    Catalogue(Search),
+    Product(String),
+    Cart,
+    Checkout,
+    Receipt(u64),
+}
+
+pub const TEMPLATES: &[(&str, &str)] = &[
+    ("base.html", include_str!("../templates/base.html")),
+    (
+        "catalogue.html",
+        include_str!("../templates/catalogue.html"),
+    ),
+    ("product.html", include_str!("../templates/product.html")),
+    ("cart.html", include_str!("../templates/cart.html")),
+    ("checkout.html", include_str!("../templates/checkout.html")),
+    ("summary.html", include_str!("../templates/summary.html")),
+    ("receipt.html", include_str!("../templates/receipt.html")),
+];
+
+pub struct Views {
+    name: String,
+    embedded: Option<Environment<'static>>,
+}
+
+pub fn templates(dev: bool, name: &str) -> Views {
+    let embedded = (!dev).then(|| {
+        let mut env = environment();
+        for &(name, source) in TEMPLATES {
+            env.add_template(name, source)
+                .expect("valid embedded template");
+        }
+        env
+    });
+    Views {
+        name: name.to_owned(),
+        embedded,
+    }
+}
+
+pub fn environment() -> Environment<'static> {
+    let mut env = Environment::new();
+    env.add_filter("art", assets::illustration);
+    env.add_filter("cad", |cents: i64| {
+        format!("${}.{:02}", cents / 100, cents % 100)
+    });
+    env
+}
+
+pub fn render(
+    views: &Views,
+    page: Page,
+    shop: &Shop,
+    session: &Session,
+) -> Result<(StatusCode, String), Error> {
+    let cart = shop.quote(&session.cart)?;
+    let shared = context! { cart, revision => session.revision, shop_name => &views.name };
+    let (name, data) = match page {
+        Page::Catalogue(search) => {
+            let query = search.q.trim().to_lowercase();
+            let categories: BTreeSet<_> =
+                shop.products().iter().map(|item| &item.category).collect();
+            let products: Vec<_> = shop
+                .products()
+                .iter()
+                .filter(|item| search.matches(item, &query))
+                .map(|item| listing(item, session))
+                .collect();
+            (
+                "catalogue.html",
+                context! {products, categories, search, ..shared},
+            )
+        }
+        Page::Product(sku) => {
+            let product = shop.product(&sku)?;
+            (
+                "product.html",
+                context! {item => listing(product, session), description => &product.description, ..shared},
+            )
+        }
+        Page::Cart => ("cart.html", shared),
+        Page::Checkout if cart.lines.is_empty() => return Err(Error::EmptyCart),
+        Page::Checkout => ("checkout.html", shared),
+        Page::Receipt(number) => {
+            let order = session
+                .receipt
+                .as_ref()
+                .filter(|receipt| receipt.number == number)
+                .ok_or(Error::UnknownItem)?;
+            ("receipt.html", context! { order, ..shared })
+        }
+    };
+    let Some(templates) = &views.embedded else {
+        return Ok(dev::render(name, data));
+    };
+    let template = templates.get_template(name).expect("registered template");
+    Ok((
+        StatusCode::OK,
+        template.render(data).expect("valid page context"),
+    ))
+}

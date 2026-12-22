@@ -1,0 +1,15 @@
+/target/
+node_modules/
+*.csv
+!fixtures/woocommerce-products.csv
+*.env
+.env.*
+*.log
+.DS_Store
+/.mcp.json
+/.claude/
+/.codex/
+/.gemini/
+/cli/target/
+/local/
+!tests/legacy.csv

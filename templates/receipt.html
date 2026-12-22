@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Demo order #{{ order.number }}{% endblock %}
+{% block main %}
+<section class="panel receipt">
+  <p class="kicker">✓ &nbsp; Demo order #{{ order.number }}</p>
+  <h1>Order confirmed</h1>
+  <p>{{ order.pickup | title }} pickup · No payment taken</p>
+  {% with quote = order.quote %}{% include "summary.html" %}{% endwith %}
+  <p class="muted">Local inventory updated. This pickup is a simulation.</p>
+  <a class="button wide" href="/">Continue shopping</a>
+</section>
+{% endblock %}

@@ -1,0 +1,240 @@
+use baskrel_storefront::database::{self, Database};
+use baskrel_storefront::{
+    catalogue,
+    project::{self, Project},
+    web,
+};
+use serde_json::json;
+use std::path::Path;
+use std::{env, ffi::OsString, fs, io::ErrorKind, process::ExitCode};
+use tokio::net::TcpListener;
+
+use catalogue::DEMO;
+
+fn load(args: &[OsString]) -> Result<Vec<catalogue::Product>, String> {
+    match args {
+        [] => catalogue::import(DEMO),
+        [command] if command == "import-demo" => catalogue::import(DEMO),
+        [command, path] if command == "import" => {
+            let bytes = fs::read(path).map_err(|e| format!("Could not read the CSV file: {e}"))?;
+            catalogue::import(&bytes)
+        }
+        _ => Err("Usage: baskrel-storefront [import-demo | import PATH]".into()),
+    }
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("listen for termination");
+        tokio::select! {
+            _ = term.recv()=> {},
+            _ = tokio::signal::ctrl_c()=> {},
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+fn storage() -> Result<&'static str, String> {
+    if Path::new("baskrel.toml").is_file() && database::tools().is_some() {
+        return Ok("postgresql");
+    }
+    if Path::new("local/pgdata").exists() {
+        return Err("This project has saved orders. Restore baskrel.toml and install PostgreSQL server tools to continue.".into());
+    }
+    Ok("memory")
+}
+
+async fn bind() -> Result<TcpListener, String> {
+    TcpListener::bind(web::ADDRESS).await.map_err(|error| {
+        if error.kind() == ErrorKind::AddrInUse {
+            format!(
+                "{} is busy. Stop your previous demo or check which process owns the port.",
+                web::ADDRESS
+            )
+        } else {
+            format!("Could not start the local shop: {error}")
+        }
+    })
+}
+
+struct Store {
+    project: Project,
+    input: Vec<u8>,
+    products: Vec<catalogue::Product>,
+    report: serde_json::Value,
+    storage: &'static str,
+}
+
+impl Store {
+    fn load() -> Result<Self, String> {
+        let project = Project::load()?;
+        let input = project.source()?;
+        let (products, mut report) = if input.is_empty() {
+            (vec![], json!({"ok":true,"products":0,"rows":0}))
+        } else {
+            project::inspect(&input)?
+        };
+        let storage = storage()?;
+        report["database"] = json!(storage);
+        report["headless"] = json!(project.headless);
+        Ok(Self {
+            project,
+            input,
+            products,
+            report,
+            storage,
+        })
+    }
+
+    fn restore(&mut self) -> Result<(Option<Database>, u64), String> {
+        if self.storage == "memory" {
+            return Ok((None, 1001));
+        }
+        let db = Database::open(Path::new("local"), &self.input)?;
+        let next = db.restore(&mut self.products)?;
+        Ok((Some(db), next))
+    }
+
+    fn verify(mut self, init: bool) -> Result<(), String> {
+        if init {
+            self.restore()?;
+        }
+        self.report["checkout"] = json!(project::checkout_probe(&self.products)?);
+        println!("{}", self.report);
+        Ok(())
+    }
+
+    async fn dev(mut self, json_output: bool) -> Result<(), String> {
+        let listener = bind().await?;
+        let (database, next) = self.restore()?;
+        let headless = self.project.headless;
+        let count = self.products.len();
+        let app = web::configured(
+            self.products,
+            &self.project.name,
+            true,
+            headless,
+            database,
+            next,
+        );
+        serve(listener, app, count, headless, json_output, self.storage).await
+    }
+}
+
+async fn run() -> Result<(), String> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [op, path] if op == "check-import" => {
+            let (_, info) = project::inspect(&project::read(Path::new(path))?)?;
+            println!("{info}");
+            Ok(())
+        }
+        [op] if op == "verify" => Store::load()?.verify(false),
+        [op, flag] if op == "verify" && flag == "--init" => Store::load()?.verify(true),
+        [op] if op == "dev" => Store::load()?.dev(false).await,
+        [op, flag] if op == "dev" && flag == "--json" => Store::load()?.dev(true).await,
+        _ => {
+            let products = load(&args)?;
+            let count = products.len();
+            serve(
+                bind().await?,
+                web::router(products),
+                count,
+                false,
+                false,
+                "memory",
+            )
+            .await
+        }
+    }
+}
+
+async fn serve(
+    listener: TcpListener,
+    app: axum::Router,
+    count: usize,
+    headless: bool,
+    json_output: bool,
+    storage: &str,
+) -> Result<(), String> {
+    let url = format!(
+        "http://{}/{}",
+        web::ADDRESS,
+        if headless { "products.json" } else { "" }
+    );
+    if json_output {
+        println!(
+            "{}",
+            json!({"ok":true,"products":count,"headless":headless,"url":url,"database":storage})
+        );
+    } else {
+        println!("Imported {count} products. Storage: {storage}.");
+        if storage == "memory" {
+            println!("Orders reset on restart.");
+        }
+        println!("Open {url}");
+    }
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    if let Err(error) = run().await {
+        if env::args_os()
+            .skip(1)
+            .eq(["dev", "--json"].map(OsString::from))
+        {
+            println!("{}", json!({"ok":false,"error":error}));
+        } else {
+            eprintln!("{error}");
+        }
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_and_import_demo_reload_the_bundled_catalogue() {
+        let bundled = catalogue::import(DEMO).unwrap();
+        assert_eq!(load(&[]).unwrap(), bundled);
+        assert_eq!(load(&["import-demo".into()]).unwrap(), bundled);
+    }
+
+    #[test]
+    fn custom_import_uses_the_selected_file_and_never_falls_back_to_demo_stock() {
+        let path = std::env::temp_dir().join(format!("shop {}.csv", uuid::Uuid::new_v4()));
+        let args = ["import".into(), path.clone().into_os_string()];
+        assert!(load(&args).is_err());
+        let csv = "Type,SKU,Name,Published,Visibility in catalog,Short description,\
+                   In stock?,Stock,Regular price,Categories\n\
+                   simple,rope,Rope,1,visible,,1,4,7.50,Gear";
+        std::fs::write(&path, csv).unwrap();
+        let result = load(&args);
+        std::fs::remove_file(path).unwrap();
+        let products = result.unwrap();
+        assert_eq!(products.len(), 1);
+        assert_eq!(products[0].sku, "rope");
+        assert_eq!(products[0].price_cents, 750);
+    }
+
+    #[test]
+    fn rejects_unknown_or_incomplete_commands() {
+        for args in [
+            vec!["start".into()],
+            vec!["import".into()],
+            vec!["import-demo".into(), "extra".into()],
+        ] {
+            assert!(load(&args).is_err());
+        }
+    }
+}

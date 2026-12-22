@@ -1,0 +1,6 @@
+{
+  "name": "baskrel-storefront-browser-test",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "devDependencies": { "playwright-core": "1.55.1" }
+}

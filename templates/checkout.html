@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Checkout{% endblock %}
+{% block main %}
+<section class="panel">
+  <a class="back" href="/cart">← Edit cart</a>
+  <h1>Review your order</h1>
+  {% with quote = cart %}{% include "summary.html" %}{% endwith %}
+  {% if cart.available %}
+  <form method="post" action="/checkout">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <fieldset>
+      <legend>Pickup window</legend>
+      <label><input type="radio" name="pickup" value="morning" required checked> Morning</label>
+      <label><input type="radio" name="pickup" value="afternoon"> Afternoon</label>
+    </fieldset>
+    <p class="muted">This order only changes demo stock. No payment or real pickup.</p>
+    <button class="wide">Place demo order</button>
+  </form>
+  {% else %}<a href="/cart">Stock changed. Review your cart.</a>{% endif %}
+</section>
+{% endblock %}

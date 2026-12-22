@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="banner">
+  <p class="kicker">{{ shop_name }} &nbsp; / &nbsp; Clothing</p>
+  <h1>Made for outside.</h1>
+  <p>Layers and accessories for the trail.</p>
+</section>
+<div class="tools row">
+  <nav aria-label="Categories">
+    <a href="/{% if search.q %}?q={{ search.q | urlencode }}{% endif %}" {% if not search.category %}aria-current="page"{% endif %}>All</a>
+    {% for category in categories %}
+    <a href="/?category={{ category | urlencode }}{% if search.q %}&amp;q={{ search.q | urlencode }}{% endif %}" {% if category == search.category %}aria-current="page"{% endif %}>{{ category }}</a>
+    {% endfor %}
+  </nav>
+  <form role="search" action="/" method="get">
+    {% if search.category %}<input type="hidden" name="category" value="{{ search.category }}">{% endif %}
+    <input type="search" name="q" value="{{ search.q }}" placeholder="Search products" aria-label="Search by product name or SKU">
+    <button aria-label="Search">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    </button>
+  </form>
+</div>
+{% if search.q %}<p class="results">{{ products | length }} {{ "result" if products | length == 1 else "results" }} for “{{ search.q }}” &nbsp; <a href="/">Clear filters</a></p>{% endif %}
+<section class="grid" aria-label="Products">
+  {% for item in products %}
+  <article>
+    <a class="product" href="/products/{{ item.sku }}">
+      <div class="art" data-art="{{ item.sku | art }}"><img src="/assets/{{ item.sku | art }}" width="480" height="400" alt=""></div>
+      <div class="row"><h2>{{ item.product }}</h2><span class="price">{{ item.unit_price_cents | cad }}</span></div>
+    </a>
+    <div class="row buy">
+      <span class="stock {{ 'empty' if not item.online }}">{{ item.online }} available</span>
+      {% if item.online and not item.remaining %}
+      <a class="button" href="/cart">View cart</a>
+      {% else %}
+      <form method="post" action="/cart/add">
+        <input type="hidden" name="sku" value="{{ item.sku }}">
+        <input type="hidden" name="revision" value="{{ revision }}">
+        <button name="quantity" value="1" {% if not item.online %}disabled{% endif %} aria-label="{{ 'Add ' ~ item.product ~ ' to cart' if item.online else 'Sold out' }}">{{ 'Add to cart' if item.online else 'Sold out' }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </article>
+  {% else %}
+  <div class="no-items">
+    {% if search.q or search.category %}<h2>No matching products</h2><a href="/">View all products</a>
+    {% else %}<h2>Your catalogue is empty</h2><p>Run <code>baskrel import demo</code> in the project folder and restart the preview to try the WooCommerce sample.</p>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}

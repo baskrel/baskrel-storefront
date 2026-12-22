@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Cart{% endblock %}
+{% block main %}
+<section class="panel">
+  <a class="back" href="/">← Continue shopping</a>
+  <h1>Your cart</h1>
+  {% for line in cart.lines %}
+  <article class="line">
+    <div class="art" data-art="{{ line.sku | art }}"><img src="/assets/{{ line.sku | art }}" width="480" height="400" alt=""></div>
+    <div class="order-item">
+      <div class="row"><h2><a href="/products/{{ line.sku }}">{{ line.name }}</a></h2><span class="price">{{ line.subtotal_cents | cad }}</span></div>
+      {% if line.quantity > line.online %}<p role="alert">{{ line.online }} available. Update the quantity or remove this item.</p>{% endif %}
+      <form method="post" action="/cart/update">
+        <input type="hidden" name="sku" value="{{ line.sku }}">
+        <input type="hidden" name="revision" value="{{ revision }}">
+        {% if line.quantity > line.online and line.online > 0 %}
+        <button name="quantity" value="{{ line.online }}">Update to {{ line.online }}</button>
+        {% elif line.online %}
+        <div class="stepper">
+          <button name="quantity" value="{{ line.quantity - 1 }}" aria-label="Decrease {{ line.name }}">−</button>
+          <span>{{ line.quantity }}</span>
+          <button name="quantity" value="{{ line.quantity + 1 }}" aria-label="Increase {{ line.name }}" {% if line.quantity >= line.online %}disabled{% endif %}>+</button>
+        </div>
+        {% endif %}
+        <button class="remove" name="quantity" value="0" aria-label="Remove {{ line.name }}">Remove</button>
+      </form>
+    </div>
+  </article>
+  {% else %}<p>Your cart is empty.</p><a class="button" href="/">Browse all gear</a>{% endfor %}
+  {% if cart.units %}
+  <p class="row total" data-total-cents="{{ cart.total_cents }}">Total <span>{{ cart.total_cents | cad }} CAD</span></p>
+  {% if cart.available %}<a class="button wide" href="/checkout">Checkout</a>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}

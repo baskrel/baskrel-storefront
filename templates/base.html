@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Shop{% endblock %} · {{ shop_name }}</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/shop.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap row">
+    <a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="48" height="44">{{ shop_name }}</a>
+    <span class="demo">Local demo</span>
+    <a class="bag" href="/cart">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M4 8h16l1 13H3L4 8Zm4 2V7a4 4 0 0 1 8 0v3"/></svg>
+      Cart <span>{{ cart.units }}</span>
+    </a>
+  </div>
+</header>
+<main class="wrap" id="main">{% block main %}{% endblock %}</main>
+<footer class="wrap row"><span>{{ shop_name }}</span><span>Local demo · Prices in CAD · Pickup only</span></footer>
+</body>
+</html>

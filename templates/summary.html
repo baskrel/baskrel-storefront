@@ -1,0 +1,8 @@
+{% for line in quote.lines %}
+<div class="row summary">
+  <div class="art" data-art="{{ line.sku | art }}"><img src="/assets/{{ line.sku | art }}" width="480" height="400" alt=""></div>
+  <span>{{ line.name }} × {{ line.quantity }}</span>
+  <span class="price">{{ line.subtotal_cents | cad }}</span>
+</div>
+{% endfor %}
+<p class="row total" data-total-cents="{{ quote.total_cents }}">Total <span>{{ quote.total_cents | cad }} CAD</span></p>

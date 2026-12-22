@@ -1,0 +1,28 @@
+[package]
+name = "baskrel-storefront"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "A local Rust storefront with a WooCommerce CSV demo catalogue"
+repository = "https://github.com/baskrel/baskrel-storefront"
+
+[dependencies]
+baskrel-catalog = { git = "https://github.com/baskrel/baskrel.git", rev = "a33e9002679b1bc63a9f74f95989f833881165f9" }
+baskrel-values = { git = "https://github.com/baskrel/baskrel.git", rev = "a33e9002679b1bc63a9f74f95989f833881165f9" }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+csv = "1.4"
+minijinja = { version = "2", features = ["urlencode"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "signal"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+tempfile = "3"
+sha2 = "0.10"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[workspace]
