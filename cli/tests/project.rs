@@ -298,127 +298,174 @@ fn generated_rules_only_name_files_and_commands_that_exist() {
         let shop = root.path().join(name);
         let rules = fs::read_to_string(shop.join("AGENTS.md")).unwrap();
         assert!(rules.contains("custom/<feature>/"));
+        // Imported and empty shops have other SKUs, or none.
+        assert!(!rules.contains("woo-"), "rules assume the sample catalogue");
+        // The fresh starter is made outside the shop; the rest runs inside it.
+        assert!(rules.contains("cd ..\n   baskrel new <fresh-shop>\n   cd <shop>\n"));
         let problems = unknown_references(&shop, &rules);
         assert!(problems.is_empty(), "{problems:#?}");
     }
     let shop = root.path().join("plain");
-    for invented in [
-        "`src/missing.rs`",
+    let fenced = |line: &str| format!("```sh\n{line}\n```");
+    let spans = [
+        "src/missing.rs",
+        "../plain/src",
+        "/etc/hosts",
+        "/products.json#old",
+        "/stock?sku=woo-beanie",
+        "Database::migrate",
+        "baskrel update",
+        "baskrel doctor --fix",
+        "baskrel new <fresh-shop> --force",
+        "cargo +stable publish",
+        "cargo +stable test --locked --workspace --release",
+        "cargo +stable run --locked -- migrate",
+    ]
+    .map(|span| format!("`{span}`"));
+    let lines = [
+        "./update.sh",
+        "cd ../..",
+        "git status --bogus",
+        "git add --force local",
+        "git commit --amend",
+        "git diff --no-index --output=x src ../<fresh-shop>/src",
+        "git diff --no-index missing ../<fresh-shop>/missing",
+        "git diff --no-index src ../<fresh-shop>/missing",
+        "git diff --no-index src ../elsewhere/src",
+        "cp -Rp . ../<shop>-backup --force",
+        "cargo +stable install --locked --force --git https://github.com/baskrel baskrel",
+        "curl --fail --silent --show-error http://127.0.0.1:4317/products.json#old",
+        "curl --fail --silent --show-error --insecure http://127.0.0.1:4317/products.json",
+        "curl --fail --silent --show-error https://example.com/products.json",
+        "curl --fail --silent --show-error 'http://127.0.0.1:4317/stock?sku=woo-beanie'",
+    ]
+    .map(fenced);
+    let other = [
         "[gone](docs/gone.md)",
-        "`baskrel update`",
-        "`cargo +stable publish`",
-        "`cargo +stable run --locked -- migrate`",
-        "`Database::migrate`",
-        "```sh\n./update.sh\n```",
-    ] {
-        assert!(
-            !unknown_references(&shop, invented).is_empty(),
-            "{invented} passed"
-        );
-    }
+        "[part](README.md#gone)",
+        "[out](../plain/README.md)",
+        "[site](https://example.com)",
+        "[gone]: docs/gone.md",
+        "an `unclosed span",
+        "```sh\ngit status",
+        "~~~sh\n./update.sh\n~~~",
+    ]
+    .map(String::from);
+    let accepted: Vec<_> = spans
+        .iter()
+        .chain(&lines)
+        .chain(&other)
+        .filter(|invented| unknown_references(&shop, invented).is_empty())
+        .collect();
+    assert!(accepted.is_empty(), "these passed: {accepted:#?}");
 }
 
 fn unknown_references(shop: &Path, rules: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let mut prose = String::new();
     let mut fenced = false;
-    for line in rules.lines() {
-        if line.trim_start().starts_with("```") {
+    for line in rules.lines().map(str::trim) {
+        if line.starts_with("```") || line.starts_with("~~~") {
             fenced = !fenced;
         } else if !fenced {
+            // Reference-style links would slip past the inline link check.
+            if line.starts_with('[') && line.contains("]:") {
+                problems.push(line.to_owned());
+            }
             prose.push_str(line);
             prose.push('\n');
-        } else if !line.trim().is_empty() && !known(shop, line.trim()) {
+        } else if !line.is_empty() && !known_command(shop, line) {
             problems.push(line.to_owned());
         }
     }
+    if fenced || !prose.matches('`').count().is_multiple_of(2) {
+        problems.push("unclosed code".to_owned());
+    }
     for span in prose.split('`').skip(1).step_by(2) {
-        if !known(shop, span) {
+        if !known_name(shop, span) && !known_command(shop, span) {
             problems.push(span.to_owned());
         }
     }
     for link in prose.split("](").skip(1) {
-        let target = link.split([')', '#']).next().unwrap();
-        if !target.starts_with("https://") && !shop.join(target).exists() {
+        let target = link.split(')').next().unwrap();
+        if !inside(shop, target) {
             problems.push(target.to_owned());
         }
     }
     problems
 }
 
-fn known(shop: &Path, text: &str) -> bool {
-    let source = |file: &str| fs::read_to_string(shop.join(file)).unwrap_or_default();
-    let words: Vec<_> = text.split_whitespace().collect();
-    match words.as_slice() {
+/// A plain relative path to something in the shop. No fragments or `..`.
+fn inside(shop: &Path, path: &str) -> bool {
+    Path::new(path)
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)))
+        && !path.is_empty()
+        && shop.join(path).exists()
+}
+
+fn source(shop: &Path, file: &str) -> String {
+    fs::read_to_string(shop.join(file)).unwrap_or_default()
+}
+
+fn known_name(shop: &Path, text: &str) -> bool {
+    let has = |file, needle| source(shop, file).contains(needle);
+    match text {
         // Names that are not files yet, or are private data made at runtime.
-        ["custom/<feature>/" | "custom/<feature>/migrations/" | "local/" | "target/"] => true,
-        ["store" | "public" | "new" | "[dependencies]"] => true,
-        ["pickup_orders"] => source("migrations/001_orders.sql").contains("pickup_orders"),
-        ["local_only"] => source("src/web.rs").contains("fn local_only("),
-        ["baskrel-catalog" | "baskrel-values"] => source("Cargo.toml").contains(text),
-        [
-            "<feature>",
-            "=",
-            "{",
-            "path",
-            "=",
-            "\"custom/<feature>\"",
-            "}",
-        ] => true,
-        ["/products.json"] => source("src/web.rs").contains("\"/products.json\""),
-        ["/stock?sku=woo-beanie"] => source("src/web.rs").contains("\"/stock\""),
-        ["Database::record"] => source("src/database.rs").contains("fn record("),
-        ["Database::restore"] => source("src/database.rs").contains("fn restore("),
-        ["baskrel", args @ ..] => Command::new(env!("CARGO_BIN_EXE_baskrel"))
-            .args(args.iter().map(|a| a.replace(['<', '>'], "")))
+        "custom/<feature>/" | "custom/<feature>/migrations/" | "local/" => true,
+        "store" | "public" | "new" | "[dependencies]" => true,
+        "sku" | "<sku>" | "<shop>" | "git diff" => true,
+        "<feature> = { path = \"custom/<feature>\" }" => true,
+        "pickup_orders" => has("migrations/001_orders.sql", "pickup_orders"),
+        "local_only" => has("src/web.rs", "fn local_only("),
+        "baskrel-catalog" | "baskrel-values" => has("Cargo.toml", text),
+        "/products.json" => has("src/web.rs", "\"/products.json\""),
+        "/stock" => has("src/web.rs", "\"/stock\""),
+        "Database::record" => has("src/database.rs", "fn record("),
+        "Database::restore" => has("src/database.rs", "fn restore("),
+        _ => (text.contains('/') || text.contains('.')) && inside(shop, text.trim_end_matches('/')),
+    }
+}
+
+// Whole lines only: an added flag, argument or URL part is a new command.
+fn known_command(shop: &Path, line: &str) -> bool {
+    let has = |file, needle: &str| source(shop, file).contains(needle);
+    match line {
+        "cd .." | "cd <shop>" => true,
+        "cp -Rp . ../<shop>-backup" => true,
+        "git status" | "git add --all" | "git commit -m \"chore: save work before update\"" => true,
+        "cargo +stable new --lib --vcs none custom/<feature>"
+        | "cargo +stable check --workspace"
+        | "cargo +stable fmt --all --check"
+        | "cargo +stable clippy --locked --workspace --all-targets -- -D warnings"
+        | "cargo +stable test --locked --workspace" => true,
+        "cargo +stable run --locked -- verify" => has("src/main.rs", "op == \"verify\""),
+        "cargo +stable run --locked -- dev" => has("src/main.rs", "op == \"dev\""),
+        "cargo +stable install --locked --force --git https://github.com/baskrel/baskrel-storefront.git baskrel" => {
+            true
+        }
+        "baskrel new <fresh-shop>"
+        | "baskrel doctor --json --non-interactive"
+        | "baskrel dev --json --non-interactive" => Command::new(env!("CARGO_BIN_EXE_baskrel"))
+            .args(line.split(' ').skip(1).map(|a| a.replace(['<', '>'], "")))
             .arg("--help")
             .output()
             .unwrap()
             .status
             .success(),
-        ["cargo", "+stable", "run", "--locked", "--", command] => {
-            let main = source("src/main.rs");
-            main.contains(&format!("op == \"{command}\""))
-                || main.contains(&format!("command == \"{command}\""))
+        "curl --fail --silent --show-error http://127.0.0.1:4317/products.json" => {
+            has("src/web.rs", "\"/products.json\"")
         }
-        [
-            "cargo",
-            "+stable",
-            "new",
-            "--lib",
-            "--vcs",
-            "none",
-            "custom/<feature>",
-        ] => true,
-        ["cargo", "+stable", "check", "--workspace"]
-        | ["cargo", "+stable", "fmt", "--all", "--check"]
-        | ["cargo", "+stable", "test", "--locked", "--workspace"] => true,
-        [
-            "cargo",
-            "+stable",
-            "clippy",
-            "--locked",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ] => true,
-        [
-            "cargo",
-            "+stable",
-            "install",
-            "--locked",
-            "--force",
-            "--git",
-            url,
-            "baskrel",
-        ] => source("README.md").contains(url),
-        ["git", "status" | "add" | "commit" | "diff", ..] => true,
-        ["cp", "-Rp", ".", "../<shop>-backup"] => true,
-        ["curl", .., url] => url.contains("/products.json") || url.contains("/stock?sku="),
-        [file] => shop.join(file).exists() && (file.contains('/') || file.contains('.')),
-        _ => false,
+        "curl --fail --silent --show-error --get --data-urlencode 'sku=<sku>' http://127.0.0.1:4317/stock" => {
+            has("src/web.rs", "\"/stock\"")
+        }
+        _ => line
+            .strip_prefix("git diff --no-index ")
+            .and_then(|paths| paths.split_once(' '))
+            // The fresh starter has the same layout, so both sides must match.
+            .is_some_and(|(ours, theirs)| {
+                inside(shop, ours) && theirs == format!("../<fresh-shop>/{ours}")
+            }),
     }
 }
 

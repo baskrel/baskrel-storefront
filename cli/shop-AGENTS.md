@@ -48,11 +48,17 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 1. Check Git and stable Rust via rustup. Ask before installing system software.
 2. Run `baskrel doctor --json --non-interactive`, then keep `baskrel dev --json --non-interactive` running in a separate terminal. Without the CLI use `cargo +stable run --locked -- verify` and `cargo +stable run --locked -- dev`.
 3. Wait for your own process to report its URL. If port 4317 is busy, leave the existing service alone and do not query it.
-4. Report the URL, product count and storage mode. Read `/products.json` and, for a SKU you have, stock:
+4. Read the current products, then report the URL, product count and storage mode:
 
-```sh
-curl --fail --silent --show-error http://127.0.0.1:4317/products.json
-```
+   ```sh
+   curl --fail --silent --show-error http://127.0.0.1:4317/products.json
+   ```
+
+5. Check stock using a `sku` from that list in place of `<sku>`. If the list is empty, there is no stock to check: skip this and say so.
+
+   ```sh
+   curl --fail --silent --show-error --get --data-urlencode 'sku=<sku>' http://127.0.0.1:4317/stock
+   ```
 
 Never reset local data to make counts match. Never publish or connect a live store.
 
@@ -71,9 +77,9 @@ Keep cents and stock exact. Keep loopback-only access, escaped imported text, du
 
 ## Update by hand
 
-There is no update command and no automatic merge. Take these steps in order and stop if one fails.
+There is no update command and no automatic merge. Take these steps in order and stop if one fails. Start in the shop folder, and stay there unless a step changes folder. `<shop>` is that folder's name.
 
-1. **Save your work.** Commit it. Check that nothing you meant to keep is left out.
+1. **Save your work.** Commit it, unless `git status` shows nothing to commit. Check that nothing you meant to keep is left out.
 
    ```sh
    git status
@@ -81,26 +87,34 @@ There is no update command and no automatic merge. Take these steps in order and
    git commit -m "chore: save work before update"
    ```
 
-2. **Record how it behaves now.** Run the checks above. With the preview running, note the product count and the stock of a few SKUs:
+2. **Record how it behaves now.** Run the checks above. Start the preview in a second terminal, in the shop folder, and list the current products:
 
    ```sh
-   curl --fail --silent --show-error 'http://127.0.0.1:4317/stock?sku=woo-beanie'
+   curl --fail --silent --show-error http://127.0.0.1:4317/products.json
    ```
 
-3. **Back up.** Stop the preview with Ctrl+C. Copy the whole folder to a new name outside the shop. Git does not save `local/`, so a commit alone is not a backup.
+   Note the product count. For a few `sku` values from that list, note the stock. If the list is empty, record zero products and skip the stock command.
+
+   ```sh
+   curl --fail --silent --show-error --get --data-urlencode 'sku=<sku>' http://127.0.0.1:4317/stock
+   ```
+
+3. **Back up.** Stop the preview with Ctrl+C. Copy the whole folder to a new name, not already in use, outside the shop. Git does not save `local/`, so a commit alone is not a backup.
 
    ```sh
    cp -Rp . ../<shop>-backup
    ```
 
-4. **Get a newer starter beside the shop.** This installs the latest CLI. Run `new` from the folder that contains the shop:
+4. **Get a newer starter beside the shop.** This installs the latest CLI. Make the fresh shop from the folder that contains yours, then return to your shop:
 
    ```sh
    cargo +stable install --locked --force --git https://github.com/baskrel/baskrel-storefront.git baskrel
+   cd ..
    baskrel new <fresh-shop>
+   cd <shop>
    ```
 
-5. **Bring over shared changes.** Compare the shared files and review every difference. For example:
+5. **Bring over shared changes.** From your shop folder, not the fresh one, compare the shared files and review every difference. Apply changes only to your shop. `git diff` exits with code 1 when files differ, which is not a failure. For example:
 
    ```sh
    git diff --no-index src ../<fresh-shop>/src
@@ -108,4 +122,4 @@ There is no update command and no automatic merge. Take these steps in order and
 
    Take new pins by copying `Cargo.toml` and `Cargo.lock` from the fresh shop, then add your feature dependency lines again and run `cargo +stable check --workspace`. Keep your own changes in the other shared files. If both sides changed the same code, or the newer starter changes a migration you have applied, stop and ask.
 
-6. **Compare the results.** Repeat step 2. Product counts, stock and checkout results should match unless the update says why they differ. If they do not, keep the backup and stop. A change to the catalogue bytes starts a separate order history.
+6. **Compare the results.** In your shop folder, repeat step 2 with the same SKUs, restarting the preview. Product counts, stock and checkout results should match unless the update says why they differ. If they do not, keep the backup and stop. A change to the catalogue bytes starts a separate order history.
