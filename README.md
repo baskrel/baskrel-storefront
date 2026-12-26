@@ -60,7 +60,7 @@ This is a loopback development store. Plan production storage, access controls, 
 
 ## Verify changes
 
-The `--workspace` flag includes feature crates under [custom](custom/README.md).
+The `--workspace` flag includes feature crates under [custom](custom/README.md). After adding or changing a crate or dependency, finish the wiring, then run `cargo +stable check --workspace` to refresh `Cargo.lock` before these `--locked` commands.
 
 ```sh
 cargo +stable fmt --all --check

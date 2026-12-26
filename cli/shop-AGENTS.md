@@ -25,15 +25,22 @@ Put it in `custom/<feature>/` as its own crate. Run these from the shop folder:
 
 ```sh
 cargo +stable new --lib --vcs none custom/<feature>
-cargo +stable check --workspace
 ```
 
-The second command records the new crate in `Cargo.lock`. Commit that change with the feature. Do not create any other kind of folder in `custom/`.
+Do not create any other kind of folder in `custom/`. Write the feature and its tests in the new crate, and put any dependencies it needs in its own `Cargo.toml`.
 
 Keep the wiring into shared files minimal:
 
 1. Add one line under `[dependencies]` in `Cargo.toml`: `<feature> = { path = "custom/<feature>" }`.
 2. Call the feature from the one place in `src/` that needs it. Merge any routes in `src/web.rs` before the `local_only` layer, so the loopback checks cover them.
+
+Only after all dependencies and wiring are in place, refresh `Cargo.lock`:
+
+```sh
+cargo +stable check --workspace
+```
+
+Commit the `Cargo.lock` change with the feature. If you change a dependency later, run this again before the checks.
 
 The feature crate cannot depend on the shop crate. Pass it the values it needs. If it needs behaviour that only a change to shared files can give, say so before making that change.
 
@@ -120,6 +127,6 @@ There is no update command and no automatic merge. Take these steps in order and
    git diff --no-index src ../<fresh-shop>/src
    ```
 
-   Take new pins by copying `Cargo.toml` and `Cargo.lock` from the fresh shop, then add your feature dependency lines again and run `cargo +stable check --workspace`. Keep your own changes in the other shared files. If both sides changed the same code, or the newer starter changes a migration you have applied, stop and ask.
+   Take new pins by copying `Cargo.toml` and `Cargo.lock` from the fresh shop, then add your feature dependency lines again. Bring over the other shared changes, keeping your own. If both sides changed the same code, or the newer starter changes a migration you have applied, stop and ask. Only after every change is in, run `cargo +stable check --workspace` to refresh `Cargo.lock`.
 
 6. **Compare the results.** In your shop folder, repeat step 2 with the same SKUs, restarting the preview. Product counts, stock and checkout results should match unless the update says why they differ. If they do not, keep the backup and stop. A change to the catalogue bytes starts a separate order history.
