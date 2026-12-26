@@ -28,6 +28,7 @@ Open [the storefront](http://127.0.0.1:4317/) once the server prints its URL. Ed
 | `baskrel new api --headless` | Serve only the read-only catalogue and stock endpoints. Can be combined with an empty or imported catalogue. |
 | `baskrel new custom --import /path/products.csv` | Validate a local export and keep a copy under the ignored `local/` directory. |
 | `baskrel doctor` | Check prerequisites, configuration and the source catalogue. Exercise checkout on a disposable copy when stock is available. |
+| `baskrel check --core ../baskrel REVISION` | Run [Core's store check](https://github.com/baskrel/baskrel/tree/main/tools/store-check) from a Core clone you trust, comparing the pinned revision with `REVISION`. Unlike `doctor`, it does not read your products. |
 | `baskrel import woocommerce tests/legacy.csv --dry-run` | Preview a simple product import without changing the selected catalogue or stock. |
 | `baskrel import woocommerce tests/legacy.csv` | Select a validated local copy. A different existing copy is never overwritten. |
 | `baskrel import demo` | Select the official sample again. Preserves previous files and saved orders. |

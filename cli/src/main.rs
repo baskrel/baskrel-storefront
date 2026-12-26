@@ -1,5 +1,6 @@
 mod app;
 mod catalogue;
+mod check;
 mod project;
 
 use clap::{Parser, Subcommand};
@@ -31,18 +32,26 @@ enum Action {
     Dev,
     /// Check the current project's tools, catalogue and checkout.
     Doctor,
+    /// Compare the pinned Core revision with a candidate, using Core's store check.
+    Check(check::Check),
     /// Select the demo catalogue or check a WooCommerce CSV.
     #[command(subcommand)]
     Import(catalogue::Import),
 }
 
-fn run(cli: Cli) -> Result<()> {
+fn run(cli: Cli) -> Result<ExitCode> {
     let app = app::App {
         non_interactive: cli.non_interactive || cli.json,
     };
     let result = match cli.command {
         Action::New(options) => project::create(options, &app)?,
-        Action::Dev => return app.dev(&project::current()?, cli.json),
+        Action::Dev => {
+            app.dev(&project::current()?, cli.json)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Action::Check(options) => {
+            return check::run(&project::current()?, options, app.non_interactive);
+        }
         Action::Doctor => app.doctor(&project::current()?)?,
         Action::Import(source) => catalogue::import(&project::current()?, &app, source)?,
     };
@@ -51,7 +60,7 @@ fn run(cli: Cli) -> Result<()> {
     } else {
         summary(&result);
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn summary(result: &Value) {
@@ -96,23 +105,31 @@ fn summary(result: &Value) {
 
 fn main() -> ExitCode {
     let json = env::args_os().any(|arg| arg == "--json");
+    // For `check`, exit 1 means a difference. Anything that stops it is a 2.
+    let failure = match env::args_os()
+        .skip(1)
+        .find(|arg| !arg.to_string_lossy().starts_with('-'))
+    {
+        Some(command) if command == "check" => ExitCode::from(2),
+        _ => ExitCode::FAILURE,
+    };
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) if json && error.use_stderr() => {
             println!("{}", json!({"ok": false, "error": error.to_string()}));
-            return ExitCode::FAILURE;
+            return failure;
         }
         Err(error) => error.exit(),
     };
     match run(cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             if json {
                 println!("{}", json!({"ok": false, "error": error.to_string()}));
             } else {
                 eprintln!("baskrel: {error}");
             }
-            ExitCode::FAILURE
+            failure
         }
     }
 }

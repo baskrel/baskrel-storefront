@@ -82,6 +82,18 @@ cargo +stable run --locked -- verify
 
 Keep cents and stock exact. Keep loopback-only access, escaped imported text, duplicate protection and stock checks. Keep exports and private data out of Git. Use Conventional Commits.
 
+## Check a new Core revision
+
+Read Core's [Update Baskrel](https://github.com/baskrel/baskrel/blob/main/docs/guide/public/update-baskrel.md) before changing the Core revision. To compare the revision this shop pins with a candidate, run this from the shop folder:
+
+```sh
+baskrel check --core <core> <revision>
+```
+
+`<core>` is a Baskrel Core clone you trust that holds both revisions, and `<revision>` is the candidate. It runs that clone's `scripts/check-store.sh`. The clone's `tools/store-check/README.md` says what the check needs and covers. Exit 0 means nothing unexpected changed, 1 means something did and 2 means the check could not run. Pass your own cases with `--cases` and reviewed changes with `--expected`.
+
+This compares Core with made-up stores. It does not run this shop's features or read its data, and `baskrel doctor` remains the check of this shop's products.
+
 ## Update by hand
 
 There is no update command and no automatic merge. Take these steps in order and stop if one fails. Start in the shop folder, and stay there unless a step changes folder. `<shop>` is that folder's name.
