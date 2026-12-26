@@ -288,6 +288,79 @@ fn changing_catalogues_preserves_local_data_and_refuses_different_rows() {
     assert_eq!(report(&shop, &["doctor"], true)["products"], 1);
 }
 
+// Core's script owns the comparison. The CLI hands it the shop's pin and the
+// caller's files, then gets out of the way.
+#[test]
+fn check_forwards_the_shop_pin_to_core_and_keeps_its_output_and_exit_code() {
+    let root = fixture();
+    report(root.path(), &["new", "camp"], true);
+    let shop = root.path().join("camp");
+    let scripts = root.path().join("core/scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::write(
+        scripts.join("check-store.sh"),
+        "printf '%s\\n' \"$PWD\" \"$@\"\necho 'plain words' >&2\nread -r status <../status\nexit \"$status\"\n",
+    )
+    .unwrap();
+    let manifest = fs::read_to_string(shop.join("Cargo.toml")).unwrap();
+    let parsed: toml_edit::DocumentMut = manifest.parse().unwrap();
+    let pin = parsed["dependencies"]["baskrel-catalog"]["rev"]
+        .as_str()
+        .unwrap();
+    let here = shop.canonicalize().unwrap();
+    let args = [
+        "check",
+        "--core",
+        "../core",
+        "--cases",
+        "my cases",
+        "--cases",
+        "more",
+        "--expected",
+        "reviewed.json",
+        "candidate",
+    ];
+    let forwarded = format!(
+        "{}\n--cases\nmy cases\n--cases\nmore\n--expected\nreviewed.json\n{pin}\ncandidate\n",
+        here.display()
+    );
+    for status in [0, 1, 2] {
+        fs::write(root.path().join("status"), format!("{status}\n")).unwrap();
+        for flags in [&[][..], &["--json", "--non-interactive"]] {
+            let output = baskrel(&shop, &[&args[..], flags].concat());
+            assert_eq!(output.status.code(), Some(status), "{output:?}");
+            assert_eq!(String::from_utf8_lossy(&output.stdout), forwarded);
+            assert_eq!(String::from_utf8_lossy(&output.stderr), "plain words\n");
+        }
+    }
+}
+
+// Exit 1 means Core found a difference, so a check that never ran exits 2.
+#[test]
+fn check_that_cannot_start_is_never_reported_as_a_difference() {
+    let root = fixture();
+    report(root.path(), &["new", "camp"], true);
+    let shop = root.path().join("camp");
+    let refused = |args: &[&str]| {
+        let output = baskrel(&shop, &[args, &["--json"]].concat());
+        assert_eq!(output.status.code(), Some(2), "{args:?} {output:?}");
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["ok"], false);
+        value["error"].as_str().unwrap().to_owned()
+    };
+    refused(&["check", "candidate"]);
+    assert!(refused(&["check", "--core", "../gone", "candidate"]).contains("check-store.sh"));
+    let scripts = root.path().join("core/scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::write(scripts.join("check-store.sh"), "exit 0\n").unwrap();
+    let manifest = shop.join("Cargo.toml");
+    let original = fs::read_to_string(&manifest).unwrap();
+    let mut mixed: toml_edit::DocumentMut = original.parse().unwrap();
+    mixed["dependencies"]["baskrel-values"]["rev"] = toml_edit::value("0".repeat(40));
+    fs::write(&manifest, mixed.to_string()).unwrap();
+    assert!(refused(&["check", "--core", "../core", "candidate"]).contains("one Baskrel Core"));
+}
+
 // Every code span and link in the generated rules must be something this shop
 // has or this starter can run. Unknown forms fail, so new text gets checked.
 #[test]
@@ -298,6 +371,7 @@ fn generated_rules_only_name_files_and_commands_that_exist() {
         let shop = root.path().join(name);
         let rules = fs::read_to_string(shop.join("AGENTS.md")).unwrap();
         assert!(rules.contains("custom/<feature>/"));
+        assert!(rules.contains(&format!("]({CORE_GUIDE})")));
         // Imported and empty shops have other SKUs, or none.
         assert!(!rules.contains("woo-"), "rules assume the sample catalogue");
         // The fresh starter is made outside the shop; the rest runs inside it.
@@ -388,12 +462,16 @@ fn unknown_references(shop: &Path, rules: &str) -> Vec<String> {
     }
     for link in prose.split("](").skip(1) {
         let target = link.split(')').next().unwrap();
-        if !inside(shop, target) {
+        if target != CORE_GUIDE && !inside(shop, target) {
             problems.push(target.to_owned());
         }
     }
     problems
 }
+
+/// The one page outside the shop its rules may send a reader to.
+const CORE_GUIDE: &str =
+    "https://github.com/baskrel/baskrel/blob/main/docs/guide/public/update-baskrel.md";
 
 /// A plain relative path to something in the shop. No fragments or `..`.
 fn inside(shop: &Path, path: &str) -> bool {
@@ -415,6 +493,9 @@ fn known_name(shop: &Path, text: &str) -> bool {
         "custom/<feature>/" | "custom/<feature>/migrations/" | "local/" => true,
         "store" | "public" | "new" | "[dependencies]" => true,
         "sku" | "<sku>" | "<shop>" | "git diff" => true,
+        // In the Core clone, which is not part of the shop.
+        "<core>" | "<revision>" | "scripts/check-store.sh" | "tools/store-check/README.md" => true,
+        "--cases" | "--expected" | "baskrel doctor" => true,
         "<feature> = { path = \"custom/<feature>\" }" => true,
         "pickup_orders" => has("migrations/001_orders.sql", "pickup_orders"),
         "local_only" => has("src/web.rs", "fn local_only("),
@@ -445,6 +526,7 @@ fn known_command(shop: &Path, line: &str) -> bool {
             true
         }
         "baskrel new <fresh-shop>"
+        | "baskrel check --core <core> <revision>"
         | "baskrel doctor --json --non-interactive"
         | "baskrel dev --json --non-interactive" => Command::new(env!("CARGO_BIN_EXE_baskrel"))
             .args(line.split(' ').skip(1).map(|a| a.replace(['<', '>'], "")))
