@@ -14,6 +14,8 @@ curl --fail --silent --show-error http://127.0.0.1:4317/products.json
 curl --fail --silent --show-error 'http://127.0.0.1:4317/stock?sku=woo-beanie'
 ```
 
+With another catalogue, use a SKU from `/products.json` instead, and skip the stock check if the list is empty.
+
 A fresh beanie has 3 on hand, 2 online and 1 for walk-ins. If asked to test checkout, order one and verify 2, 1 and 1 respectively. For an optional read-only agent check, follow [the MCP instructions](mcp/README.md) and compare the result to HTTP.
 
 ## Working on the store

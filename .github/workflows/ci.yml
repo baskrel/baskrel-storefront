@@ -23,8 +23,8 @@ jobs:
       - name: Check the importer, store and checkout
         run: |
           cargo +stable fmt --all --check
-          cargo +stable clippy --locked --all-targets -- -D warnings
-          cargo +stable test --locked
+          cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+          cargo +stable test --locked --workspace
           cargo +stable build --locked
       - name: Exercise the read-only agent connector
         working-directory: mcp
@@ -47,3 +47,4 @@ jobs:
           cargo +stable build --manifest-path cli/Cargo.toml --locked
           export SITE_CHROMIUM="$(command -v google-chrome)"
           node tests/generate.cjs
+          node --test tests/custom.cjs
