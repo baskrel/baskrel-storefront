@@ -1,6 +1,5 @@
 .gitattributes
 .gitignore
-AGENTS.md
 Cargo.lock
 Cargo.toml
 LICENSE
@@ -33,6 +32,7 @@ assets/trail.svg
 assets/vneck-blue.svg
 assets/vneck-green.svg
 assets/vneck-red.svg
+custom/README.md
 docs/storefront.png
 fixtures/LICENSE-WooCommerce.txt
 fixtures/README.md

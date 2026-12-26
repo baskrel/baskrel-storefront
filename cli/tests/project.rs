@@ -287,3 +287,162 @@ fn changing_catalogues_preserves_local_data_and_refuses_different_rows() {
     );
     assert_eq!(report(&shop, &["doctor"], true)["products"], 1);
 }
+
+// Every code span and link in the generated rules must be something this shop
+// has or this starter can run. Unknown forms fail, so new text gets checked.
+#[test]
+fn generated_rules_only_name_files_and_commands_that_exist() {
+    let root = fixture();
+    for (name, flags) in [("plain", &[][..]), ("bare", &["--empty", "--headless"][..])] {
+        report(root.path(), &[&["new", name], flags].concat(), true);
+        let shop = root.path().join(name);
+        let rules = fs::read_to_string(shop.join("AGENTS.md")).unwrap();
+        assert!(rules.contains("custom/<feature>/"));
+        let problems = unknown_references(&shop, &rules);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+    let shop = root.path().join("plain");
+    for invented in [
+        "`src/missing.rs`",
+        "[gone](docs/gone.md)",
+        "`baskrel update`",
+        "`cargo +stable publish`",
+        "`cargo +stable run --locked -- migrate`",
+        "`Database::migrate`",
+        "```sh\n./update.sh\n```",
+    ] {
+        assert!(
+            !unknown_references(&shop, invented).is_empty(),
+            "{invented} passed"
+        );
+    }
+}
+
+fn unknown_references(shop: &Path, rules: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut prose = String::new();
+    let mut fenced = false;
+    for line in rules.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced {
+            prose.push_str(line);
+            prose.push('\n');
+        } else if !line.trim().is_empty() && !known(shop, line.trim()) {
+            problems.push(line.to_owned());
+        }
+    }
+    for span in prose.split('`').skip(1).step_by(2) {
+        if !known(shop, span) {
+            problems.push(span.to_owned());
+        }
+    }
+    for link in prose.split("](").skip(1) {
+        let target = link.split([')', '#']).next().unwrap();
+        if !target.starts_with("https://") && !shop.join(target).exists() {
+            problems.push(target.to_owned());
+        }
+    }
+    problems
+}
+
+fn known(shop: &Path, text: &str) -> bool {
+    let source = |file: &str| fs::read_to_string(shop.join(file)).unwrap_or_default();
+    let words: Vec<_> = text.split_whitespace().collect();
+    match words.as_slice() {
+        // Names that are not files yet, or are private data made at runtime.
+        ["custom/<feature>/" | "custom/<feature>/migrations/" | "local/" | "target/"] => true,
+        ["store" | "public" | "new" | "[dependencies]"] => true,
+        ["pickup_orders"] => source("migrations/001_orders.sql").contains("pickup_orders"),
+        ["local_only"] => source("src/web.rs").contains("fn local_only("),
+        ["baskrel-catalog" | "baskrel-values"] => source("Cargo.toml").contains(text),
+        [
+            "<feature>",
+            "=",
+            "{",
+            "path",
+            "=",
+            "\"custom/<feature>\"",
+            "}",
+        ] => true,
+        ["/products.json"] => source("src/web.rs").contains("\"/products.json\""),
+        ["/stock?sku=woo-beanie"] => source("src/web.rs").contains("\"/stock\""),
+        ["Database::record"] => source("src/database.rs").contains("fn record("),
+        ["Database::restore"] => source("src/database.rs").contains("fn restore("),
+        ["baskrel", args @ ..] => Command::new(env!("CARGO_BIN_EXE_baskrel"))
+            .args(args.iter().map(|a| a.replace(['<', '>'], "")))
+            .arg("--help")
+            .output()
+            .unwrap()
+            .status
+            .success(),
+        ["cargo", "+stable", "run", "--locked", "--", command] => {
+            let main = source("src/main.rs");
+            main.contains(&format!("op == \"{command}\""))
+                || main.contains(&format!("command == \"{command}\""))
+        }
+        [
+            "cargo",
+            "+stable",
+            "new",
+            "--lib",
+            "--vcs",
+            "none",
+            "custom/<feature>",
+        ] => true,
+        ["cargo", "+stable", "check", "--workspace"]
+        | ["cargo", "+stable", "fmt", "--all", "--check"]
+        | ["cargo", "+stable", "test", "--locked", "--workspace"] => true,
+        [
+            "cargo",
+            "+stable",
+            "clippy",
+            "--locked",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ] => true,
+        [
+            "cargo",
+            "+stable",
+            "install",
+            "--locked",
+            "--force",
+            "--git",
+            url,
+            "baskrel",
+        ] => source("README.md").contains(url),
+        ["git", "status" | "add" | "commit" | "diff", ..] => true,
+        ["cp", "-Rp", ".", "../<shop>-backup"] => true,
+        ["curl", .., url] => url.contains("/products.json") || url.contains("/stock?sku="),
+        [file] => shop.join(file).exists() && (file.contains('/') || file.contains('.')),
+        _ => false,
+    }
+}
+
+#[test]
+fn each_shop_records_the_starter_and_core_revision_it_was_made_from() {
+    let root = fixture();
+    report(root.path(), &["new", "camp"], true);
+    let shop = root.path().join("camp");
+    let manifest: toml_edit::DocumentMut = fs::read_to_string(shop.join("Cargo.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let record: toml_edit::DocumentMut = fs::read_to_string(shop.join("baskrel-starter.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(
+        record["created_with_starter"].as_str(),
+        manifest["package"]["version"].as_str()
+    );
+    for pin in ["baskrel-catalog", "baskrel-values"] {
+        assert_eq!(
+            record["created_with_core_revision"].as_str(),
+            manifest["dependencies"][pin]["rev"].as_str()
+        );
+    }
+}

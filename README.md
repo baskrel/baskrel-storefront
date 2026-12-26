@@ -52,16 +52,20 @@ Without those tools, new projects use memory and report that choice. An existing
 
 ## Make it yours
 
+A shop made with `baskrel new` gets its own `AGENTS.md`. It says which files belong to the shop, how to add a feature under `custom/` and how to update by hand.
+
 Edit [page layouts](templates), [product artwork](src/product_art.rs), [import mapping](src/catalogue.rs), [checkout policy](src/shop.rs) and [HTTP routes](src/web.rs). [Baskrel Core](https://github.com/baskrel/baskrel) provides availability, money and quantity types, pinned in [Cargo.toml](Cargo.toml).
 
 This is a loopback development store. Plan production storage, access controls, taxes, shipping, payments, URL redirects and any extension-specific migration before accepting real orders.
 
 ## Verify changes
 
+The `--workspace` flag includes feature crates under [custom](custom/README.md).
+
 ```sh
 cargo +stable fmt --all --check
-cargo +stable clippy --locked --all-targets -- -D warnings
-cargo +stable test --locked
+cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+cargo +stable test --locked --workspace
 ```
 
 For browser checks, stop the preview and use Node.js 22+, npm and a local Chromium executable. PostgreSQL tests also require the server tools.
