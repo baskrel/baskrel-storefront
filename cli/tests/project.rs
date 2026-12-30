@@ -98,7 +98,7 @@ fn report(cwd: &Path, args: &[&str], success: bool) -> Value {
 fn new_delivers_a_verified_project_with_an_independent_git_history() {
     let root = fixture();
     let created = report(root.path(), &["new", "camp", "--non-interactive"], true);
-    assert_eq!(created["products"], 18);
+    assert_eq!(created["products"], 0);
     let project = root.path().join("camp");
     assert!(project.join("local/verified").is_file());
     assert!(project.join("baskrel.toml").is_file());
@@ -208,18 +208,21 @@ fn conflicting_or_unusable_catalogues_never_publish_a_partial_store() {
         false,
     );
     fs::write(root.path().join("input.csv"), "valid").unwrap();
-    report(
-        root.path(),
-        &["new", "shop", "--empty", "--import", "input.csv"],
-        false,
-    );
+    for flag in ["--empty", "--demo"] {
+        report(
+            root.path(),
+            &["new", "shop", flag, "--import", "input.csv"],
+            false,
+        );
+    }
+    report(root.path(), &["new", "shop", "--demo", "--empty"], false);
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
 }
 
 #[test]
 fn doctor_uses_the_project_and_dev_relays_only_the_app_readiness_report() {
     let root = fixture();
-    report(root.path(), &["new", "camp"], true);
+    report(root.path(), &["new", "camp", "--demo"], true);
     let project = root.path().join("camp");
     let marker = project.join("local/verified");
     fs::remove_file(&marker).unwrap();
@@ -260,7 +263,7 @@ fn dry_run_and_invalid_import_leave_the_project_untouched() {
         false,
     );
     assert!(!shop.join("local/products.csv").exists());
-    assert_eq!(report(&shop, &["doctor"], true)["products"], 18);
+    assert_eq!(report(&shop, &["doctor"], true)["products"], 0);
 }
 
 #[test]

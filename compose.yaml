@@ -1,0 +1,27 @@
+services:
+  storefront:
+    build: .
+    ports:
+      - "127.0.0.1:4317:4317"
+    volumes:
+      - ./baskrel.toml:/input/baskrel.toml:ro
+      - ./local:/input/local:ro
+      - ./assets:/shop/assets:ro
+      - ./templates:/shop/templates:ro
+      - orders:/var/lib/postgresql/data
+    tmpfs:
+      - /shop/local
+    # The CLI creates private files. Keep their host permissions and drop privileges before serving.
+    user: root
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        install -o postgres -m 600 /input/baskrel.toml baskrel.toml
+        test ! -L /input/local/products.csv
+        if test -f /input/local/products.csv; then
+          install -o postgres -m 600 /input/local/products.csv local/products.csv
+        fi
+        exec gosu postgres baskrel-storefront dev
+
+volumes:
+  orders:

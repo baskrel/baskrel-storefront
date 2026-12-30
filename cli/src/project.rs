@@ -14,12 +14,16 @@ pub struct New {
     #[arg(value_parser = name)]
     name: String,
 
-    /// Start without products instead of importing the sample catalogue.
+    /// Start without products (the default).
     #[arg(long)]
     empty: bool,
 
+    /// Start with the bundled WooCommerce sample.
+    #[arg(long, conflicts_with = "empty")]
+    demo: bool,
+
     /// Start with a local copy of a WooCommerce product CSV.
-    #[arg(long, value_name = "PATH", conflicts_with = "empty")]
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["empty", "demo"])]
     import: Option<PathBuf>,
 
     /// Serve the catalogue API without the storefront pages.
@@ -62,8 +66,8 @@ fn initialize(root: &Path, options: &New) -> Result<&'static str> {
             catalogue::stage(root, source)?.persist_noclobber(root.join(catalogue::LOCAL))?;
             catalogue::LOCAL
         }
-        None if options.empty => "empty",
-        None => "demo",
+        None if options.demo => "demo",
+        None => "empty",
     };
     fs::write(
         root.join("baskrel.toml"),

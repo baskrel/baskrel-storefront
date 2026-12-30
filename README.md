@@ -1,8 +1,56 @@
 # Baskrel Storefront
 
-Start a Rust store from a WooCommerce catalogue. You own the server-rendered storefront, cart, pickup checkout and stock rules. Give your coding agent [AGENTS.md](AGENTS.md) to set up a local shop and verify it without store credentials.
+Start with an empty Rust store, try the WooCommerce sample or import your own products. You own the server-rendered storefront, cart, pickup checkout and stock rules. Give your coding agent [AGENTS.md](AGENTS.md) to set up a local shop and verify it without store credentials.
 
-## Create a store
+## Try the WooCommerce demo with Podman or Docker
+
+Already in a Storefront project? Skip the clone and build there. Otherwise start in a fresh directory. The first build downloads Rust and the dependencies inside the container. You only need Git and your container engine on the host.
+
+```sh
+git clone https://github.com/baskrel/baskrel-storefront.git
+cd baskrel-storefront
+```
+
+Choose one engine. With **Podman** run
+
+```sh
+podman build -t baskrel-storefront .
+podman run --rm -p 127.0.0.1:4317:4317 baskrel-storefront
+```
+
+With **Docker** run
+
+```sh
+docker build -t baskrel-storefront .
+docker run --rm -p 127.0.0.1:4317:4317 baskrel-storefront
+```
+
+**Keep `BASKREL_CONTAINER` unset on native hosts.** The image sets `BASKREL_CONTAINER=1` to listen on `0.0.0.0:4317` inside the container, including for disposable demos. Publish only to `127.0.0.1:4317` as shown above. Avoid host networking. In this mode `dev` requires project settings and PostgreSQL tools, uses `/var/lib/postgresql/data/pgdata` and refuses to fall back to in-memory orders.
+
+These run commands serve the sample and theme embedded at build time. Use [Compose](#keep-a-local-shop-with-compose) for your project’s catalogue and live edits.
+
+Wait for the preview to start, then open [the shop](http://127.0.0.1:4317/). Try ordering a beanie from the 18 sample items. No payment is taken. Ctrl+C stops the demo and discards its orders and stock changes.
+
+## Keep a local shop with Compose
+
+Start in a generated store or the Storefront clone above. Compose reads `baskrel.toml`. A new CLI store starts empty. The clone selects the demo, so set `catalogue = "empty"` there to start from scratch. Stop your own preview first. If another service owns port 4317, leave it alone.
+
+Run `mkdir -p local`. To use a WooCommerce export without installing the CLI, put a private copy at `local/products.csv` and set `catalogue = "local/products.csv"` in `baskrel.toml`. Preserve any existing file. Only the selected catalogue supplies products. Review the [CSV requirements](fixtures/README.md#importing-a-separate-file) before starting.
+
+Choose one command. Podman needs a Compose provider such as `podman-compose`.
+
+| Engine | Start | Stop and keep orders |
+| --- | --- | --- |
+| Podman | `podman compose up --build` | `podman compose down` |
+| Docker | `docker compose up --build` | `docker compose down` |
+
+Open the printed URL once the service starts. Headless shops open at `/products.json`. Edit `templates/` and `assets/` on the host for live updates. After changing the catalogue or settings, run the stop command and start again.
+
+Compose keeps PostgreSQL in a project volume separate from native `local/pgdata`. Keep the same engine and Compose project name across restarts. The journal restores orders and stock for the exact catalogue bytes. Changing the CSV selects a separate history. Carts and browser sessions end on restart. Removing the volume with `down -v` deletes the saved orders and stock changes. This setup is for local development.
+
+## Create a store with the CLI
+
+The commands below create an **empty shop**. For the [sample](#try-the-official-woocommerce-sample), add `--demo` to the creation command. For a local export, use `--import /path/products.csv`.
 
 Use Git and [stable Rust via rustup](https://rustup.rs/). Install the CLI once from the public GitHub repository. The first build downloads public dependencies.
 
@@ -13,45 +61,50 @@ cd my-store
 baskrel dev
 ```
 
-Building the CLI from a template checkout? Use `cargo +stable install --locked --path cli` instead. Already inside a generated project? Run `baskrel dev` there. If you prefer to skip CLI installation, run `cargo +stable run --locked -- dev` directly in either checkout.
+Building the CLI from a template checkout? Use `cargo +stable install --locked --path cli` instead. Already inside a generated project? Run `baskrel dev` there. If you prefer to skip CLI installation, run `cargo +stable run --locked -- dev` directly in either checkout. Keep the `dev` argument to load `baskrel.toml`. Running the binary without arguments starts a disposable sample.
 
 Open [the storefront](http://127.0.0.1:4317/) once the server prints its URL. Edit [the catalogue template](templates/catalogue.html), [CSS](assets/shop.css) or a registered SVG and save. The browser refreshes while the server keeps carts, receipts and stock. Template errors show the failing file and recover on the next save. Restart after changing Rust, configuration, imports or embedded resources. Ctrl+C stops the preview.
 
-![The local shop with a hoodie, T-shirt and beanie](docs/storefront.png)
+![The optional WooCommerce demo with a hoodie, T-shirt and beanie](docs/storefront.png)
 
 ## What your agent can run
 
 | Command | Result |
 | --- | --- |
-| `baskrel new my-store` | Create a new Git repository, import the sample, prepare local storage and check checkout before handing over the directory. Existing directories are left alone. |
-| `baskrel new blank --empty` | Start with no products. |
-| `baskrel new api --headless` | Serve only the read-only catalogue and stock endpoints. Can be combined with an empty or imported catalogue. |
+| `baskrel new my-store` | Create a Git project with an empty catalogue and check local storage. Expect zero products and `checkout=no_stock`. Existing directories are left alone. |
+| `baskrel new blank --empty` | Explicitly select the default empty catalogue. |
+| `baskrel new sample --demo` | Start with the bundled WooCommerce sample. |
+| `baskrel new api --headless` | Serve only the read-only catalogue and stock endpoints. Works with any catalogue, including `--demo`. |
 | `baskrel new custom --import /path/products.csv` | Validate a local export and keep a copy under the ignored `local/` directory. |
 | `baskrel doctor` | Check prerequisites, configuration and the source catalogue. Exercise checkout on a disposable copy when stock is available. |
 | `baskrel check --core ../baskrel REVISION` | Run [Core's store check](https://github.com/baskrel/baskrel/tree/main/tools/store-check) from a Core clone you trust, comparing the pinned revision with `REVISION`. Unlike `doctor`, it does not read your products. |
 | `baskrel import woocommerce tests/legacy.csv --dry-run` | Preview a simple product import without changing the selected catalogue or stock. |
 | `baskrel import woocommerce tests/legacy.csv` | Select a validated local copy. A different existing copy is never overwritten. |
-| `baskrel import demo` | Select the official sample again. Preserves previous files and saved orders. |
+| `baskrel import demo` | Select the bundled sample in an existing project. Preserves previous files and saved orders. |
 
-Run project commands from the folder containing [baskrel.toml](baskrel.toml). Restart `baskrel dev` after selecting another catalogue. Add `--json --non-interactive` for automation. Check the exit status and read stdout for the result. The dev server stays running after its readiness message. Cargo diagnostics and progress go to stderr.
+Run `baskrel new` from the parent directory. Run other commands from the folder containing [baskrel.toml](baskrel.toml). Restart `baskrel dev` after selecting another catalogue. Add `--json --non-interactive` for automation. Check the exit status and read stdout for the result. The dev server stays running after its readiness message. Cargo diagnostics and progress go to stderr.
 
 ## Try the official WooCommerce sample
 
-The [original CSV](fixtures/woocommerce-products.csv) has 25 rows. The importer creates **18 pickup items**, including seven variations, uses two variable parents for categories and explains five exclusions. Five sale prices apply. The source has no stock counts or currency. The demo assigns three units per item and treats amounts as CAD. Images are local.
+For a native demo run `baskrel new sample --demo`, then `cd sample` and `baskrel dev`. Choose only one of `--demo`, `--empty` and `--import PATH`.
 
-1. Filter by Accessories and add one Beanie to the cart. Check [stock](http://127.0.0.1:4317/stock?sku=woo-beanie). A fresh shop has three units, two available online and one held for walk-ins.
+See [how the sample becomes a pickup catalogue](fixtures/README.md) for variation handling, prices and simulated inventory. In a fresh demo, try this checkout.
+
+1. Filter by Accessories and add one Beanie to the cart. Check [stock](http://127.0.0.1:4317/stock?sku=woo-beanie). A fresh demo has three units, two available online and one held for walk-ins.
 2. Choose a pickup window and place a demo order. The server rechecks availability. Stock drops to two units with one online. No payment or actual pickup takes place.
 3. Compare [the catalogue API](http://127.0.0.1:4317/products.json) with the [optional read-only MCP connector](mcp/README.md). Prices use integer cents. The core shop works without Node.js or browser JavaScript.
 
-**Using your own data** — start with [the simple CSV example](tests/legacy.csv). Only the exact bundled sample gets variation, sale and simulated stock handling. Other files require published, visible simple products with unique SKUs, one flat category, explicit whole stock counts and regular CAD prices. See [import rules, skipped rows and source](fixtures/README.md). Keep merchant exports out of Git.
+**Using your own data** — try the [simple CSV example](tests/legacy.csv) with the dry run above. Review [import rules and skipped rows](fixtures/README.md#importing-a-separate-file) before selecting a catalogue. Keep merchant exports out of Git.
 
 ## Local storage
 
-On Unix, when PostgreSQL server tools are installed together, project setup initializes a private cluster under `local/pgdata`. Development uses a temporary Unix socket. No existing database credentials or running server are needed. The order journal restores inventory and order numbers per exact CSV. Changing CSV bytes starts a separate history. Carts and browser sessions end on restart.
+For native development on Unix, install the matching PostgreSQL client and server tools before setup to keep orders. The project uses a private cluster under `local/pgdata`. Development uses a temporary Unix socket. No existing database credentials or running server are needed. The same catalogue and session rules apply as in [Compose](#keep-a-local-shop-with-compose).
 
 Without those tools, new projects use memory and report that choice. An existing database requires its tools. To try a disposable copy of the sample at any time, stop your preview and run `cargo +stable run --locked -- import-demo`. This mode uses embedded assets and resets on restart.
 
 ## Make it yours
+
+The container build includes `custom/` so Cargo can compile your feature crates. Keep private data and exports under `local/`, outside the build context. Rebuild after changing Rust code.
 
 A shop made with `baskrel new` gets its own `AGENTS.md`. It says which files belong to the shop, how to add a feature under `custom/` and how to update by hand.
 
@@ -69,7 +122,9 @@ cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 cargo +stable test --locked --workspace
 ```
 
-For browser checks, stop the preview and use Node.js 22+, npm and a local Chromium executable. PostgreSQL tests also require the server tools.
+After building the standalone image, run `sh tests/container.sh podman` or `sh tests/container.sh docker` to check demo stock and host validation on a temporary port.
+
+For browser checks, stop your preview and use Node.js 22+, npm and a local Chromium executable. PostgreSQL tests also require the server tools.
 
 ```sh
 cargo +stable build --locked

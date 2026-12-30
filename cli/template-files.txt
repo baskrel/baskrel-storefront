@@ -1,7 +1,9 @@
+.dockerignore
 .gitattributes
 .gitignore
 Cargo.lock
 Cargo.toml
+Dockerfile
 LICENSE
 README.md
 assets/beanie-logo.svg
@@ -33,6 +35,7 @@ assets/vneck-blue.svg
 assets/vneck-green.svg
 assets/vneck-red.svg
 custom/README.md
+compose.yaml
 docs/storefront.png
 fixtures/LICENSE-WooCommerce.txt
 fixtures/README.md
@@ -68,6 +71,7 @@ templates/receipt.html
 templates/summary.html
 tests/browser.cjs
 tests/commands.rs
+tests/container.sh
 tests/database.rs
 tests/dev.cjs
 tests/legacy.csv

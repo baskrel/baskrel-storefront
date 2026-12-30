@@ -1,0 +1,12 @@
+**
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!src/
+!custom/
+!assets/
+!templates/
+!migrations/
+!fixtures/LICENSE-WooCommerce.txt
+!fixtures/README.md
+!fixtures/woocommerce-products.csv

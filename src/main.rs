@@ -37,9 +37,18 @@ async fn shutdown() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+fn in_container() -> bool {
+    env::var("BASKREL_CONTAINER").as_deref() == Ok("1")
+}
+
 fn storage() -> Result<&'static str, String> {
     if Path::new("baskrel.toml").is_file() && database::tools().is_some() {
         return Ok("postgresql");
+    }
+    if in_container() {
+        return Err(
+            "Mount baskrel.toml and use the storefront image with PostgreSQL tools.".into(),
+        );
     }
     if Path::new("local/pgdata").exists() {
         return Err("This project has saved orders. Restore baskrel.toml and install PostgreSQL server tools to continue.".into());
@@ -48,7 +57,13 @@ fn storage() -> Result<&'static str, String> {
 }
 
 async fn bind() -> Result<TcpListener, String> {
-    TcpListener::bind(web::ADDRESS).await.map_err(|error| {
+    // Only the container port is forwarded. Keep the browser origin on host loopback.
+    let address = if in_container() {
+        "0.0.0.0:4317"
+    } else {
+        web::ADDRESS
+    };
+    TcpListener::bind(address).await.map_err(|error| {
         if error.kind() == ErrorKind::AddrInUse {
             format!(
                 "{} is busy. Stop your previous demo or check which process owns the port.",
@@ -93,7 +108,12 @@ impl Store {
         if self.storage == "memory" {
             return Ok((None, 1001));
         }
-        let db = Database::open(Path::new("local"), &self.input)?;
+        let root = if in_container() {
+            "/var/lib/postgresql/data"
+        } else {
+            "local"
+        };
+        let db = Database::open(Path::new(root), &self.input)?;
         let next = db.restore(&mut self.products)?;
         Ok((Some(db), next))
     }

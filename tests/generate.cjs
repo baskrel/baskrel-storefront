@@ -44,7 +44,7 @@ test("new, doctor, pickup, restart, import and headless using only the generated
   const root = mkdtempSync(join(tmpdir(), "baskrel projects "));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const shop = join(root, "field-shop");
-  const created = run(root, "new", "field-shop");
+  const created = run(root, "new", "field-shop", "--demo");
   assert.equal(created.database, "postgresql");
   assert.equal(created.products, 18);
   assert.equal(run(shop, "doctor").checkout, "passed");
@@ -80,7 +80,7 @@ test("new, doctor, pickup, restart, import and headless using only the generated
   assert.equal(run(shop, "import", "demo").products, 18);
   await serve(shop, async () => checkStock(1));
 
-  assert.equal(run(root, "new", "api", "--empty", "--headless").products, 0);
+  assert.equal(run(root, "new", "api", "--headless").products, 0);
   await serve(join(root, "api"), async ready => {
     assert.equal(ready.url, origin + "/products.json");
     assert.deepEqual(await (await page.request.get(ready.url)).json(), []);

@@ -133,3 +133,15 @@ fn busy_port_leaves_the_project_untouched() {
     assert_eq!(result["ok"], false);
     assert!(!temp.path().join("local").exists());
 }
+
+#[test]
+fn container_store_does_not_fall_back_to_a_disposable_demo_without_its_mount() {
+    let temp = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_baskrel-storefront"))
+        .env("BASKREL_CONTAINER", "1")
+        .arg("verify")
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+}

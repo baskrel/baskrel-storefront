@@ -1,14 +1,17 @@
 # Check stock through MCP
 
 The optional `get_stock` tool reads current inventory from your [local storefront](../README.md).
-It accepts one SKU and defaults to `woo-beanie`. Only the connector needs Node.js.
+The tool accepts one SKU and defaults to `woo-beanie`. A new CLI shop starts empty.
+For your own products, pass an exact SKU from `/products.json`. If the list is empty,
+skip the stock check until you select a catalogue.
 
 ## Run the check with a coding agent
 
-1. Start the shop with the [WooCommerce sample](../fixtures/README.md).
+1. Start the [disposable sample](../README.md#try-the-woocommerce-demo-with-podman-or-docker)
+   or a [native demo](../README.md#try-the-official-woocommerce-sample).
    Wait for your own process to announce `http://127.0.0.1:4317/`.
    If the port is busy, leave the existing service alone.
-2. In a second terminal at the repository root, use Node.js 22+ and npm.
+2. In a second terminal at the Storefront root on the host, use Node.js 22+ and npm.
 
    ```sh
    cd mcp
@@ -26,8 +29,7 @@ It accepts one SKU and defaults to `woo-beanie`. Only the connector needs Node.j
    | `woo-tshirt` | 3 | 3 | 0 |
 
 The probe starts the connector over stdio, discovers its single tool and calls
-it without a model, API key or client registration. For a different catalogue,
-pass an exact SKU from `/products.json`.
+it without a model, API key or client registration.
 
 To verify a stock change, complete a demo pickup order for one beanie in the
 browser and rerun `node check.mjs`. Expect 2 on hand, 1 online and 1 held for

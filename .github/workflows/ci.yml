@@ -48,3 +48,7 @@ jobs:
           export SITE_CHROMIUM="$(command -v google-chrome)"
           node tests/generate.cjs
           node --test tests/custom.cjs
+      - name: Check the disposable storefront in Docker
+        run: |
+          docker build -t baskrel-storefront .
+          sh tests/container.sh docker

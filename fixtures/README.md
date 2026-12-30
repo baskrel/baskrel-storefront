@@ -27,9 +27,12 @@ The demo uses the last segment of each category path. It applies the five
 unscheduled sale prices on eligible items and treats the amounts as CAD. The
 CSV specifies neither a currency nor numerical stock counts. Every eligible
 item has its in-stock flag set, so the demo **simulates three units per SKU**.
-Restarting the disposable `import-demo` restores those counts.
-In `baskrel dev`, orders persist when local PostgreSQL is available. The importer never fetches remote images,
-downloads or external products.
+The importer never fetches remote images, downloads or external products.
+
+Use [the disposable demo](../README.md#try-the-woocommerce-demo-with-podman-or-docker)
+to reset stock on every run. A native `baskrel new` project starts empty unless
+you choose `--demo` or `--import PATH`. See [local storage](../README.md#local-storage)
+for how the selected catalogue and storage mode affect later orders.
 
 ## Importing a separate file
 
@@ -38,7 +41,13 @@ Keep edits in a separate file outside the repository. For a custom CSV, start
 with the [simple product example](../tests/legacy.csv) and the
 [WooCommerce field reference](https://github.com/woocommerce/woocommerce/wiki/Product-CSV-Import-Schema).
 Use published, fully visible simple products with one flat category, a unique
-URL-safe SKU, an explicit whole stock count, a stock flag and a regular CAD
-price. Leave sale prices empty and disable backorders and individual purchase
-limits. Keep the header row, including the short description column. The
-importer reports invalid rows and rejects the entire batch on error.
+SKU, an explicit whole stock count, a stock flag and a regular CAD price.
+SKUs start with an ASCII letter or digit and contain up to 64 ASCII letters,
+digits, hyphens or underscores. Uniqueness ignores letter case. Leave sale
+prices empty and disable backorders and individual purchase limits. Keep the
+header row, including the short description column.
+
+The importer skips drafts, private products, hidden listings and products
+restricted to the catalogue alone or search alone. It rejects the entire batch
+on a validation error. Preview the report
+with `baskrel import woocommerce PATH --dry-run --json` from a project root.

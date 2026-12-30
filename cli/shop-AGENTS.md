@@ -9,12 +9,15 @@ The shop's own files, yours to change:
 - `custom/` holds new features.
 - `templates/` and `assets/` hold the pages, styles and artwork.
 - `baskrel.toml` holds the shop name, catalogue choice and headless setting.
-- `local/` holds private data, including saved orders and imported catalogues. Git ignores it. Never publish it.
+- `local/` holds private data, including native database files and imported catalogues. Git ignores it. Never publish it.
+
+Compose keeps its PostgreSQL orders volume outside the shop folder. The native preview reads a separate order history.
 
 Shared Baskrel files, which a newer starter may change:
 
 - `src/`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
 - `Cargo.toml`, `Cargo.lock` and `custom/README.md`
+- The Dockerfile, container build exclusions and Compose service definition
 - Baskrel Core, the `baskrel-catalog` and `baskrel-values` dependencies that `Cargo.toml` pins
 
 Never hand edit Baskrel Core or its downloaded source, a migration that has already been applied, or a version or revision pin.
@@ -49,6 +52,10 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 - A feature's tables go in a separate `store` schema, never in `public`. Its migrations live in `custom/<feature>/migrations/`. Never edit one that has been applied. Add another.
 - The starter does not yet run feature migrations or give features a database connection. Explain this and agree on the wiring before adding storage.
 - Do not use direct SQL on Baskrel's `pickup_orders` table where a Baskrel function does the job. Use `Database::record` and `Database::restore`.
+
+For Podman or Docker, follow the README. The standalone image always runs the disposable sample. Compose uses this shop’s settings and keeps orders in a separate PostgreSQL volume. Rebuild after changing feature crates. Keep private files out of the build context.
+
+Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on all container interfaces. Publish port 4317 only on host loopback and avoid host networking.
 
 ## Set up and run
 
@@ -106,7 +113,7 @@ There is no update command and no automatic merge. Take these steps in order and
    git commit -m "chore: save work before update"
    ```
 
-2. **Record how it behaves now.** Run the checks above. Start the preview in a second terminal, in the shop folder, and list the current products:
+2. **Record how it behaves now.** Run the checks above. For a Compose shop, record the container engine, Compose project name and orders volume. Use that same Compose setup for both comparisons. Start the preview in a second terminal in the shop folder and list the current products:
 
    ```sh
    curl --fail --silent --show-error http://127.0.0.1:4317/products.json
@@ -118,7 +125,7 @@ There is no update command and no automatic merge. Take these steps in order and
    curl --fail --silent --show-error --get --data-urlencode 'sku=<sku>' http://127.0.0.1:4317/stock
    ```
 
-3. **Back up.** Stop the preview with Ctrl+C. Copy the whole folder to a new name, not already in use, outside the shop. Git does not save `local/`, so a commit alone is not a backup.
+3. **Back up.** Stop the native preview with Ctrl+C or stop Compose using the README’s stop command. For Compose, verify the service is stopped and back up its PostgreSQL orders volume separately. The folder copy below excludes that volume. Confirm you can restore the backup before proceeding. Never remove the original volume. Copy the whole folder to a new name, not already in use, outside the shop. Git does not save `local/`, so a commit alone is not a backup.
 
    ```sh
    cp -Rp . ../<shop>-backup
@@ -141,4 +148,4 @@ There is no update command and no automatic merge. Take these steps in order and
 
    Take new pins by copying `Cargo.toml` and `Cargo.lock` from the fresh shop, then add your feature dependency lines again. Bring over the other shared changes, keeping your own. If both sides changed the same code, or the newer starter changes a migration you have applied, stop and ask. Only after every change is in, run `cargo +stable check --workspace` to refresh `Cargo.lock`.
 
-6. **Compare the results.** In your shop folder, repeat step 2 with the same SKUs, restarting the preview. Product counts, stock and checkout results should match unless the update says why they differ. If they do not, keep the backup and stop. A change to the catalogue bytes starts a separate order history.
+6. **Compare the results.** In your shop folder, repeat step 2 with the same SKUs, restarting the preview. For Compose, rebuild the image and use the original engine, project name and volume. Product counts, stock and checkout results should match unless the update says why they differ. If they do not, keep the backup and stop. A change to the catalogue bytes starts a separate order history.
