@@ -55,6 +55,50 @@ fn verify_requires_a_project_when_local_stock_exists() {
 }
 
 #[test]
+fn a_shop_needs_its_settings_and_never_starts_in_an_unrelated_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    for args in [&["verify"][..], &["verify", "--init"], &["dev"]] {
+        let output = run(temp.path(), args);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("baskrel.toml"));
+    }
+    assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
+}
+
+#[test]
+#[ignore = "starts the installed PostgreSQL server in an isolated directory"]
+fn inherited_postgres_settings_never_reach_the_shop() {
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(
+        temp.path().join("baskrel.toml"),
+        "name='example'\nheadless=true\ncatalogue='empty'",
+    )
+    .unwrap();
+    let init = |key: &str, value: &str| {
+        Command::new(env!("CARGO_BIN_EXE_baskrel-storefront"))
+            .env(key, value)
+            .args(["verify", "--init"])
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    for (key, value) in [
+        ("PGHOST", "example.invalid"),
+        ("PGHOSTADDR", "203.0.113.9"),
+        ("PGPORT", "9999"),
+        ("PGUSER", "nobody"),
+        ("PGDATABASE", "missing"),
+        ("PGSSLMODE", "verify-full"),
+    ] {
+        let output = init(key, value);
+        assert!(output.status.success(), "{key}: {output:?}");
+    }
+    let output = init("PGOPTIONS", "-c search_path=elsewhere");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("PGOPTIONS"));
+}
+
+#[test]
 fn verify_checks_config_and_exercises_checkout_without_a_listener() {
     let temp = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     fs::create_dir(&temp).unwrap();

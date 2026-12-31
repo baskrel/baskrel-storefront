@@ -1,10 +1,11 @@
 use baskrel_storefront::database::{self, Database};
 use baskrel_storefront::{
-    catalogue,
+    catalogue, features,
     project::{self, Project},
     web,
 };
 use serde_json::json;
+use sqlx::PgPool;
 use std::path::Path;
 use std::{env, ffi::OsString, fs, io::ErrorKind, process::ExitCode};
 use tokio::net::TcpListener;
@@ -41,21 +42,6 @@ fn in_container() -> bool {
     env::var("BASKREL_CONTAINER").as_deref() == Ok("1")
 }
 
-fn storage() -> Result<&'static str, String> {
-    if Path::new("baskrel.toml").is_file() && database::tools().is_some() {
-        return Ok("postgresql");
-    }
-    if in_container() {
-        return Err(
-            "Mount baskrel.toml and use the storefront image with PostgreSQL tools.".into(),
-        );
-    }
-    if Path::new("local/pgdata").exists() {
-        return Err("This project has saved orders. Restore baskrel.toml and install PostgreSQL server tools to continue.".into());
-    }
-    Ok("memory")
-}
-
 async fn bind() -> Result<TcpListener, String> {
     // Only the container port is forwarded. Keep the browser origin on host loopback.
     let address = if in_container() {
@@ -80,7 +66,6 @@ struct Store {
     input: Vec<u8>,
     products: Vec<catalogue::Product>,
     report: serde_json::Value,
-    storage: &'static str,
 }
 
 impl Store {
@@ -92,22 +77,18 @@ impl Store {
         } else {
             project::inspect(&input)?
         };
-        let storage = storage()?;
-        report["database"] = json!(storage);
+        database::tools().ok_or(database::MISSING)?;
+        report["database"] = json!("postgresql");
         report["headless"] = json!(project.headless);
         Ok(Self {
             project,
             input,
             products,
             report,
-            storage,
         })
     }
 
-    fn restore(&mut self) -> Result<(Option<Database>, u64), String> {
-        if self.storage == "memory" {
-            return Ok((None, 1001));
-        }
+    async fn open(&mut self) -> Result<(Database, u64, PgPool), String> {
         let root = if in_container() {
             "/var/lib/postgresql/data"
         } else {
@@ -115,12 +96,13 @@ impl Store {
         };
         let db = Database::open(Path::new(root), &self.input)?;
         let next = db.restore(&mut self.products)?;
-        Ok((Some(db), next))
+        let pool = db.migrate_features().await?;
+        Ok((db, next, pool))
     }
 
-    fn verify(mut self, init: bool) -> Result<(), String> {
+    async fn verify(mut self, init: bool) -> Result<(), String> {
         if init {
-            self.restore()?;
+            self.open().await?;
         }
         self.report["checkout"] = json!(project::checkout_probe(&self.products)?);
         println!("{}", self.report);
@@ -129,7 +111,7 @@ impl Store {
 
     async fn dev(mut self, json_output: bool) -> Result<(), String> {
         let listener = bind().await?;
-        let (database, next) = self.restore()?;
+        let (database, next, pool) = self.open().await?;
         let headless = self.project.headless;
         let count = self.products.len();
         let app = web::configured(
@@ -137,10 +119,11 @@ impl Store {
             &self.project.name,
             true,
             headless,
-            database,
+            Some(database),
             next,
+            features::routes(pool),
         );
-        serve(listener, app, count, headless, json_output, self.storage).await
+        serve(listener, app, count, headless, json_output, "postgresql").await
     }
 }
 
@@ -152,8 +135,8 @@ async fn run() -> Result<(), String> {
             println!("{info}");
             Ok(())
         }
-        [op] if op == "verify" => Store::load()?.verify(false),
-        [op, flag] if op == "verify" && flag == "--init" => Store::load()?.verify(true),
+        [op] if op == "verify" => Store::load()?.verify(false).await,
+        [op, flag] if op == "verify" && flag == "--init" => Store::load()?.verify(true).await,
         [op] if op == "dev" => Store::load()?.dev(false).await,
         [op, flag] if op == "dev" && flag == "--json" => Store::load()?.dev(true).await,
         _ => {

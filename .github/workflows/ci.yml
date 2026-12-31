@@ -40,7 +40,7 @@ jobs:
           node tests/dev.cjs
       - name: Verify PostgreSQL persistence and project generation
         run: |
-          cargo +stable test --locked --test commands --test database -- --ignored
+          cargo +stable test --locked --test commands --test database --test features -- --ignored
           cargo +stable fmt --manifest-path cli/Cargo.toml --all --check
           cargo +stable clippy --manifest-path cli/Cargo.toml --locked --all-targets -- -D warnings
           cargo +stable test --manifest-path cli/Cargo.toml --locked

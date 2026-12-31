@@ -14,6 +14,7 @@ axum = { version = "0.8", default-features = false, features = ["form", "http1",
 csv = "1.4"
 minijinja = { version = "2", features = ["urlencode"] }
 serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "signal"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 

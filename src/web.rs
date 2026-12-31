@@ -32,15 +32,39 @@ struct Store {
 }
 
 pub fn router(products: Vec<Product>) -> Router {
-    configured(products, "Baskrel Supply", false, false, None, 1001)
+    configured(
+        products,
+        "Baskrel Supply",
+        false,
+        false,
+        None,
+        1001,
+        Router::new(),
+    )
 }
 
 pub fn headless(products: Vec<Product>) -> Router {
-    configured(products, "Baskrel Supply", false, true, None, 1001)
+    configured(
+        products,
+        "Baskrel Supply",
+        false,
+        true,
+        None,
+        1001,
+        Router::new(),
+    )
 }
 
 pub fn dev_router(products: Vec<Product>) -> Router {
-    configured(products, "Baskrel Supply", true, false, None, 1001)
+    configured(
+        products,
+        "Baskrel Supply",
+        true,
+        false,
+        None,
+        1001,
+        Router::new(),
+    )
 }
 
 pub fn configured(
@@ -50,6 +74,7 @@ pub fn configured(
     headless: bool,
     database: Option<Database>,
     next_order: u64,
+    features: Router,
 ) -> Router {
     let views = pages::templates(dev, name);
     let store = Store {
@@ -79,10 +104,11 @@ pub fn configured(
             app.route("/assets/{file}", get(assets::get))
         };
     }
-    app.layer(middleware::from_fn(move |request, next| {
-        local_only(request, next, dev && !headless)
-    }))
-    .with_state(Arc::new(Mutex::new(store)))
+    app.with_state(Arc::new(Mutex::new(store)))
+        .merge(features)
+        .layer(middleware::from_fn(move |request, next| {
+            local_only(request, next, dev && !headless)
+        }))
 }
 
 async fn local_only(request: Request, next: Next, dev: bool) -> Result<Response, StatusCode> {

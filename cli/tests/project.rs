@@ -43,7 +43,7 @@ case "$5" in
   dev)
     test "$6" = "--json"
     test "$GIT_TERMINAL_PROMPT" = "0"
-    echo '{"ok":true,"products":18,"url":"http://127.0.0.1:4317/","database":"memory"}'
+    echo '{"ok":true,"products":18,"url":"http://127.0.0.1:4317/","database":"postgresql"}'
     ;;
   check-import)
     test -s "$6" || exit 1
@@ -441,9 +441,14 @@ fn unknown_references(shop: &Path, rules: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let mut prose = String::new();
     let mut fenced = false;
+    // tests/custom.cjs builds and runs the Rust samples.
+    let mut rust = false;
     for line in rules.lines().map(str::trim) {
         if line.starts_with("```") || line.starts_with("~~~") {
+            rust = !fenced && line == "```rust";
             fenced = !fenced;
+        } else if rust {
+            continue;
         } else if !fenced {
             // Reference-style links would slip past the inline link check.
             if line.starts_with('[') && line.contains("]:") {
@@ -465,7 +470,7 @@ fn unknown_references(shop: &Path, rules: &str) -> Vec<String> {
     }
     for link in prose.split("](").skip(1) {
         let target = link.split(')').next().unwrap();
-        if target != CORE_GUIDE && !inside(shop, target) {
+        if target != CORE_GUIDE && target != "#store-data" && !inside(shop, target) {
             problems.push(target.to_owned());
         }
     }
@@ -490,10 +495,16 @@ fn source(shop: &Path, file: &str) -> String {
 }
 
 fn known_name(shop: &Path, text: &str) -> bool {
-    let has = |file, needle| source(shop, file).contains(needle);
+    let has = |file, needle: &str| source(shop, file).contains(needle);
     match text {
         // Names that are not files yet, or are private data made at runtime.
         "custom/<feature>/" | "custom/<feature>/migrations/" | "local/" => true,
+        "custom/<feature>/build.rs" | "tests/<feature>.rs" | "0001_notes.sql" => true,
+        "axum" | "sqlx" => has("Cargo.toml", &format!("\n{text} = ")),
+        "axum = { version = \"0.8\", default-features = false }" => has(
+            "Cargo.toml",
+            "\naxum = { version = \"0.8\", default-features = false",
+        ),
         "store" | "public" | "new" | "[dependencies]" => true,
         "sku" | "<sku>" | "<shop>" | "git diff" => true,
         // In the Core clone, which is not part of the shop.
@@ -523,6 +534,9 @@ fn known_command(shop: &Path, line: &str) -> bool {
         | "cargo +stable fmt --all --check"
         | "cargo +stable clippy --locked --workspace --all-targets -- -D warnings"
         | "cargo +stable test --locked --workspace" => true,
+        "cargo +stable test --locked --test features -- --ignored" => {
+            inside(shop, "tests/features.rs")
+        }
         "cargo +stable run --locked -- verify" => has("src/main.rs", "op == \"verify\""),
         "cargo +stable run --locked -- dev" => has("src/main.rs", "op == \"dev\""),
         "cargo +stable install --locked --force --git https://github.com/baskrel/baskrel-storefront.git baskrel" => {

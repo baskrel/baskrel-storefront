@@ -2,6 +2,7 @@ mod assets;
 pub mod catalogue;
 pub mod database;
 mod dev;
+pub mod features;
 mod pages;
 mod product_art;
 pub mod project;

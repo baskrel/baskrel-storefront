@@ -1,7 +1,11 @@
 //! A local development database. Only a private Unix socket is opened.
 //! Avoid connecting to the developer's other PostgreSQL instances.
-use crate::{catalogue::Product, shop::Quote};
+use crate::{catalogue::Product, features, shop::Quote};
 use sha2::{Digest, Sha256};
+use sqlx::{
+    Connection, PgConnection, PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
+};
 use std::{
     env, fs,
     io::Write,
@@ -9,6 +13,9 @@ use std::{
     process::{Command, Stdio},
 };
 use tempfile::TempDir;
+
+pub const MISSING: &str =
+    "A shop needs PostgreSQL. Install the PostgreSQL server tools or start it with Compose.";
 
 pub struct Database {
     bin: PathBuf,
@@ -68,9 +75,7 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 
 impl Database {
     pub fn open(root: &Path, csv: &[u8]) -> Result<Self, String> {
-        let bin = tools().ok_or(
-            "Install the PostgreSQL server tools or use import-demo for in-memory checkout.",
-        )?;
+        let bin = tools().ok_or(MISSING)?;
         let data = std::path::absolute(root)
             .map_err(|e| e.to_string())?
             .join("pgdata");
@@ -124,6 +129,32 @@ impl Database {
         };
         db.query(include_str!("../migrations/001_orders.sql"), &[])?;
         Ok(db)
+    }
+
+    /// Bring every feature's tables up to date, then share a pool with their routes.
+    pub async fn migrate_features(&self) -> Result<PgPool, String> {
+        // sqlx always reads PGOPTIONS and has no way to clear it.
+        if env::var_os("PGOPTIONS").is_some() {
+            return Err("Unset PGOPTIONS before starting the shop.".into());
+        }
+        // Set everything else that sqlx would take from the environment.
+        let options = PgConnectOptions::new_without_pgpass()
+            .socket(self.socket.path())
+            .port(5432)
+            .username("baskrel")
+            .database("postgres")
+            .ssl_mode(PgSslMode::Disable);
+        self.query("CREATE SCHEMA IF NOT EXISTS store;", &[])?;
+        let mut db = PgConnection::connect_with(&options)
+            .await
+            .map_err(|e| format!("Could not connect features to the database: {e}"))?;
+        features::migrate(&mut db)
+            .await
+            .map_err(|e| format!("Feature migration failed: {e}"))?;
+        db.close().await.map_err(|e| e.to_string())?;
+        Ok(PgPoolOptions::new()
+            .max_connections(5)
+            .connect_lazy_with(options))
     }
 
     fn query(&self, sql: &str, params: &[(&str, String)]) -> Result<String, String> {
