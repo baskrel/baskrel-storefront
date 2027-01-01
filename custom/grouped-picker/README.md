@@ -73,7 +73,9 @@ The picker disables a choice with maximum zero. The host must still validate
 all submitted choices; disabled HTML is not an authorization check. A
 successful `Quote` supplies a separate summary of the exact reviewed selection
 and price details, including any base, discounts and tax the host wants to
-show. The picker does not calculate any of those commerce values.
+show. The picker does not calculate any of those commerce values. Progress and
+availability reflect the last host projection, not unsubmitted edits; select
+**Update quote** to refresh them.
 
 ## Cart contract
 

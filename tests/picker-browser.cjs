@@ -105,6 +105,8 @@ test("two configurations remain distinct when one is edited", { timeout: 45000 }
   assert.equal(await page.locator("main li").count(), 4);
   for (const width of [320, 1200]) {
     await page.setViewportSize({ width, height: 800 });
+    await page.goto(origin + "/picker/box");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    assert.ok(await page.getByLabel("Apple", { exact: true }).isVisible());
   }
 });
