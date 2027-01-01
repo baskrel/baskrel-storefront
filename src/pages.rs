@@ -47,7 +47,7 @@ fn listing<'a>(product: &'a Product, session: &Session) -> Listing<'a> {
 }
 
 pub enum Page {
-    Account(Option<String>),
+    Account(Option<String>, bool),
     Catalogue(Search),
     Product(String),
     Cart,
@@ -109,7 +109,7 @@ pub fn render(
     let cart = shop.quote(&session.cart)?;
     let shared = context! { cart, revision => session.revision, shop_name => &views.name, accounts => views.accounts, signed_in => session.buyer.is_some() };
     let (name, data) = match page {
-        Page::Account(email) => ("account.html", context! {email,..shared}),
+        Page::Account(email, counter) => ("account.html", context! {email,counter,..shared}),
         Page::Catalogue(search) => {
             let query = search.q.trim().to_lowercase();
             let categories: BTreeSet<_> =

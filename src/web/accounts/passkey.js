@@ -24,6 +24,6 @@ document.querySelector("[data-passkey]").addEventListener("click", async event =
       location.assign("/account");
     }
   } catch {
-    status.textContent = "Passkey unavailable. Try again or sign in by email.";
+    status.textContent = "Passkey unavailable. Check your sign-in name or ask staff for help.";
   }
 });

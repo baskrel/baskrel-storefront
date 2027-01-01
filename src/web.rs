@@ -74,8 +74,26 @@ pub fn account_shop(
     next: u64,
     deliver: impl Fn(&str, Uuid) + Send + Sync + 'static,
 ) -> Result<Router, String> {
+    account_shop_with_accounts(
+        products,
+        name,
+        dev,
+        database,
+        next,
+        accounts::Accounts::new(deliver),
+    )
+}
+
+pub fn account_shop_with_accounts(
+    products: Vec<Product>,
+    name: &str,
+    dev: bool,
+    database: Database,
+    next: u64,
+    accounts: accounts::Accounts,
+) -> Result<Router, String> {
     let db = Arc::new(database);
-    let accounts = accounts::Accounts::new(deliver).persistent(db.clone())?;
+    let accounts = accounts.persistent(db.clone())?;
     Ok(build(
         products,
         name,
@@ -282,13 +300,19 @@ fn current(headers: &HeaderMap, store: &Store) -> Result<Uuid, Error> {
 fn visit(state: &Shared, headers: &HeaderMap, page: Page) -> Response {
     let mut store = state.lock().unwrap();
     let id = current(headers, &store).unwrap_or_else(|_| Uuid::new_v4());
-    let page = if matches!(page, Page::Account(_)) {
+    let page = if matches!(page, Page::Account(..)) {
         let email = store
             .browsers
             .get(&id)
             .and_then(|session| session.buyer)
             .and_then(|buyer| store.accounts.as_ref()?.email(buyer));
-        Page::Account(email)
+        Page::Account(
+            email,
+            store
+                .accounts
+                .as_ref()
+                .is_some_and(accounts::Accounts::counter_enabled),
+        )
     } else {
         page
     };

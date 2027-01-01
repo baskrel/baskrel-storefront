@@ -5,21 +5,37 @@
   <h1>My account</h1>
   {% if email %}
   <h2>Profile</h2>
+  {% if '@' in email %}
   <p>Verified email: {{ email }}</p>
+  {% else %}
+  <p>Passkey sign-in name: {{ email }}</p>
+  <p>Save this name and add a passkey before signing out. Your phone or email alone cannot reopen this account.</p>
+  {% endif %}
   <button type="button" data-passkey="enroll">Add a passkey</button>
   <form method="post" action="/account/logout"><button>Sign out</button></form>
   {% else %}
   <p>Use a fictional address like ali@example.test. Copy the code from the corresponding file in the demo inbox printed at startup. Codes expire in ten minutes.</p>
   <form method="post" action="/account/email">
-    <label>Demo email <input type="email" name="email" required placeholder="alias@example.test"></label>
+    <label>Demo email or passkey sign-in name <input name="email" required placeholder="alias@example.test"></label>
     <button name="action" value="register">Register</button>
     <button name="action" value="login">Sign in by email</button>
     <button type="button" data-passkey="login">Sign in with a passkey</button>
     <button name="action" value="recover">Recover and sign out other devices</button>
   </form>
+  {% if counter %}
+  <h2>Enrol after a counter sale</h2>
+  <p>Ask staff for independent approval. Use the fictional contact recorded at the counter, such as +12025550123. Both codes expire in ten minutes.</p>
+  <form method="post" action="/account/email">
+    <label>Counter phone or email <input name="email" required></label>
+    <button name="action" value="counter">Request SMS or email code</button>
+  </form>
+  {% endif %}
   <form method="post" action="/account/verify">
     <label>Code from the local inbox <input name="code" autocomplete="one-time-code" required></label>
-    <button>Verify email</button>
+    {% if counter %}
+    <label>Staff approval (counter enrollment only) <input name="proof" autocomplete="off"></label>
+    {% endif %}
+    <button>{% if counter %}Verify code{% else %}Verify email{% endif %}</button>
   </form>
   {% endif %}
   <p role="status" id="passkey-status"></p>

@@ -16,6 +16,7 @@ fn new_id() -> u64 {
 }
 
 struct Challenge {
+    counter: bool,
     expected: Option<Buyer>,
     recover: bool,
     email: String,
@@ -23,8 +24,40 @@ struct Challenge {
     expires: Instant,
 }
 
+struct Approval {
+    customer: u64,
+    contact: String,
+    expires: Instant,
+}
+
+#[derive(Clone)]
+pub struct CounterStaff {
+    store: Uuid,
+    approvals: Arc<Mutex<HashMap<Uuid, Approval>>>,
+}
+
+impl CounterStaff {
+    /// Independently verify the specific buyer first, then give them this
+    /// one-time approval outside the contact inbox. Never expose as a route.
+    pub fn approve(&self, customer: u64, contact: &str) -> Uuid {
+        let proof = Uuid::new_v4();
+        let mut approvals = self.approvals.lock().unwrap();
+        approvals.retain(|_, a| a.expires > Instant::now());
+        approvals.insert(
+            proof,
+            Approval {
+                customer,
+                contact: contact.to_ascii_lowercase(),
+                expires: Instant::now() + Duration::from_secs(600),
+            },
+        );
+        proof
+    }
+}
+
 type Delivery = Box<dyn Fn(&str, Uuid) + Send + Sync>;
 pub struct Accounts {
+    staff: Option<CounterStaff>,
     database: Option<Arc<Database>>,
     standing: Box<dyn Fn(Buyer) -> bool + Send + Sync>,
     keys: passkeys::Keys,
@@ -36,6 +69,7 @@ pub struct Accounts {
 impl Accounts {
     pub fn new(deliver: impl Fn(&str, Uuid) + Send + Sync + 'static) -> Self {
         Self {
+            staff: None,
             database: None,
             standing: Box::new(|_| true),
             keys: passkeys::Keys::default(),
@@ -43,6 +77,20 @@ impl Accounts {
             users: HashMap::new(),
             pending: HashMap::new(),
         }
+    }
+
+    /// Keep this handle in the trusted staff application.
+    pub fn enable_counter_access(&mut self, db: &Database) -> CounterStaff {
+        let staff = CounterStaff {
+            store: db.store_id(),
+            approvals: Default::default(),
+        };
+        self.staff = Some(staff.clone());
+        staff
+    }
+
+    pub(super) fn counter_enabled(&self) -> bool {
+        matches!((&self.staff, &self.database), (Some(staff), Some(db)) if staff.store == db.store_id())
     }
 
     /// The trusted shop can reject a blocked account or an outdated revision.
@@ -82,7 +130,7 @@ async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Redirect {
 }
 
 async fn profile(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    visit(&state, &headers, Page::Account(None))
+    visit(&state, &headers, Page::Account(None, false))
 }
 
 #[derive(Deserialize)]
@@ -110,23 +158,34 @@ async fn email(
     }
     let accounts = store.accounts.as_mut().unwrap();
     let email = form.email.to_ascii_lowercase();
-    if !fictional(&email) {
+    let counter = form.action == "counter" && accounts.counter_enabled();
+    let sms = counter
+        && email
+            .strip_prefix("+120255501")
+            .is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()));
+    if !sms && !fictional(&email) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    accounts.refresh(&email)?;
-    let expected = accounts.users.get(&email).copied();
+    let expected = if counter {
+        None
+    } else {
+        accounts.refresh(&email)?;
+        accounts.users.get(&email).copied()
+    };
     accounts.pending.remove(&id);
-    if expected.is_none_or(|buyer| accounts.active(buyer))
-        && matches!(
-            (form.action.as_str(), expected),
-            ("register", None) | ("login" | "recover", Some(_))
-        )
+    if counter
+        || expected.is_none_or(|buyer| accounts.active(buyer))
+            && matches!(
+                (form.action.as_str(), expected),
+                ("register", None) | ("login" | "recover", Some(_))
+            )
     {
         let code = Uuid::new_v4();
         (accounts.deliver)(&email, code);
         accounts.pending.insert(
             id,
             Challenge {
+                counter,
                 email,
                 code,
                 expected,
@@ -141,6 +200,7 @@ async fn email(
 #[derive(Deserialize)]
 struct Verify {
     code: Uuid,
+    proof: Option<String>,
 }
 async fn verify(
     State(state): State<Shared>,
@@ -156,11 +216,34 @@ async fn verify(
         .filter(|c| {
             c.code == form.code
                 && c.expires > Instant::now()
-                && accounts.users.get(&c.email).copied() == c.expected
+                && (c.counter || accounts.users.get(&c.email).copied() == c.expected)
         })
         .ok_or(StatusCode::FORBIDDEN)?;
+    let mut login = challenge.email.clone();
     let buyer = if let Some(db) = &accounts.database {
-        persistent::verify(db, &challenge).map_err(|_| StatusCode::FORBIDDEN)?
+        let customer = if challenge.counter {
+            let approval = form
+                .proof
+                .and_then(|key| Uuid::parse_str(&key).ok())
+                .and_then(|key| {
+                    accounts
+                        .staff
+                        .as_ref()?
+                        .approvals
+                        .lock()
+                        .unwrap()
+                        .remove(&key)
+                })
+                .filter(|a| a.contact == challenge.email && a.expires > Instant::now())
+                .ok_or(StatusCode::FORBIDDEN)?;
+            // Separate passkey-only names keep shared/reassigned destinations
+            // out of the email login and recovery paths.
+            login = format!("counter-{}", Uuid::new_v4());
+            Some(approval.customer)
+        } else {
+            None
+        };
+        persistent::verify(db, &challenge, &login, customer).map_err(|_| StatusCode::FORBIDDEN)?
     } else {
         let mut buyer = challenge.expected.unwrap_or_else(|| Buyer {
             account: new_id(),
@@ -180,7 +263,7 @@ async fn verify(
         store.browsers.retain(|_, s| s.buyer != challenge.expected);
     }
     let accounts = store.accounts.as_mut().unwrap();
-    accounts.users.insert(challenge.email, buyer);
+    accounts.users.insert(login, buyer);
     Ok(sign_in(&mut store, id, buyer))
 }
 

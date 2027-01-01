@@ -111,7 +111,12 @@ impl Accounts {
     }
 }
 
-pub(super) fn verify(db: &Database, challenge: &Challenge) -> Result<Buyer, String> {
+pub(super) fn verify(
+    db: &Database,
+    challenge: &Challenge,
+    login: &str,
+    counter: Option<u64>,
+) -> Result<Buyer, String> {
     run_sql(|| async {
         let mut conn = db.connect().await.map_err(err)?;
         let mut tx = conn.begin().await.map_err(err)?;
@@ -123,17 +128,23 @@ pub(super) fn verify(db: &Database, challenge: &Challenge) -> Result<Buyer, Stri
         } else {
             let input = core::RegistrationInput {
                 account_id: new_id(),
-                customer_id: new_id(),
+                customer_id: counter.unwrap_or_else(new_id),
                 request_key: Uuid::new_v4().to_string(),
                 tier_key: "local".into(),
                 profile: Default::default(),
             };
-            let created = core::register_account(&mut tx, store, &input, 1, now()?)
-                .await
+            let created = if let Some(customer) = counter {
+                sqlx::query("SELECT FROM baskrel_customer_accounts.counter_directory WHERE store=$1 AND customer_id=$2 AND contact=$3 FOR SHARE")
+                    .bind(store as i64).bind(customer as i64).bind(&challenge.email)
+                    .fetch_one(&mut *tx).await.map_err(err)?;
+                core::register_verified_account(&mut tx, store, &input, 1, now()?).await
+            } else {
+                core::register_account(&mut tx, store, &input, 1, now()?).await
+            }
                 .map_err(err)?
                 .account;
             sqlx::query("INSERT INTO local_logins(email,account) VALUES ($1,$2)")
-                .bind(&challenge.email)
+                .bind(login)
                 .bind(created.account_id as i64)
                 .execute(&mut *tx)
                 .await

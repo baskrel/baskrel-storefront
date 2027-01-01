@@ -18,6 +18,216 @@ fn revision(html: &str) -> &str {
 }
 
 #[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
+async fn counter_sms_requires_independent_staff_approval_for_one_record() {
+    use baskrel_customer_accounts_postgres::{list_accounts, record_customer};
+    use baskrel_orders_postgres::{BuyerSession, PurchaseRef, buyer_order};
+    use baskrel_storefront::shop::{Line, Quote};
+    use sqlx::Connection;
+    let root = tempfile::tempdir().unwrap();
+    let db = baskrel_storefront::database::Database::open(root.path(), b"").unwrap();
+    let store = db.core_store_id();
+    let mut conn = db.connect().await.unwrap();
+    let (send, inbox) = mpsc::channel();
+    let mut accounts = Accounts::new(move |to, code| send.send((to.to_owned(), code)).unwrap());
+    let staff = accounts.enable_counter_access(&db);
+    let quote = Quote {
+        lines: vec![Line {
+            sku: "cup".into(),
+            name: "Cup".into(),
+            quantity: 1,
+            online: 3,
+            subtotal_cents: 100,
+        }],
+        units: 1,
+        available: true,
+        total_cents: 100,
+    };
+    for id in [1, 2, 3] {
+        db.record(id, "morning", &quote).unwrap();
+    }
+    let mut tx = conn.begin().await.unwrap();
+    for customer in [77, 78] {
+        record_customer(&mut tx, store, customer).await.unwrap();
+        sqlx::query("INSERT INTO baskrel_customer_accounts.counter_directory VALUES ($1,$2,'Alex','+12025550123')")
+            .bind(store as i64).bind(customer as i64).execute(&mut *tx).await.unwrap();
+    }
+    // Stand in for the two published POS selections. Order 3 remains a guest checkout.
+    sqlx::query("UPDATE baskrel_orders.orders SET channel='counter' WHERE order_id IN (1,2)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO baskrel_orders.purchase_buyers(order_id,customer_id) VALUES (1,77),(2,78)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let app = web::account_shop_with_accounts(vec![], "Local", false, db, 1001, accounts).unwrap();
+    assert!(inbox.try_recv().is_err());
+    let guest = visit(&app, "/account", "", None).await;
+    let guest_id = cookie(&guest).to_owned();
+    assert!(html(guest).await.contains("Staff approval"));
+    let guest = guest_id.as_str();
+    let proof = staff.approve(78, "+12025550123");
+    visit(
+        &app,
+        "/account/email",
+        guest,
+        Some("action=counter&email=%2B12025550123"),
+    )
+    .await;
+    let (to, code) = inbox.try_recv().unwrap();
+    assert_eq!(to, "+12025550123");
+    let response = visit(
+        &app,
+        "/account/verify",
+        guest,
+        Some(&format!("code={code}&proof={proof}")),
+    )
+    .await;
+    assert_eq!(response.status(), 303);
+    let profile = html(visit(&app, "/account", cookie(&response), None).await).await;
+    assert!(profile.contains("Add a passkey"));
+    assert!(profile.contains("Passkey sign-in name: counter-"));
+    let alias = profile
+        .split_once("Passkey sign-in name: ")
+        .unwrap()
+        .1
+        .split_once('<')
+        .unwrap()
+        .0;
+    use serde_json::json;
+    use webauthn_authenticator_rs::{prelude::*, softpasskey::SoftPasskey};
+    let origin = Url::parse("http://localhost:4317").unwrap();
+    let mut key = SoftPasskey::new(true);
+    let signed = cookie(&response);
+    let challenge = html(ceremony(&app, signed, "enroll", json!({})).await).await;
+    let registration = key
+        .do_registration(origin.clone(), serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    assert_eq!(
+        ceremony(&app, signed, "save", json!(registration))
+            .await
+            .status(),
+        204
+    );
+    visit(&app, "/account/logout", signed, Some("")).await;
+    let page = visit(&app, "/account", "", None).await;
+    let guest = cookie(&page);
+    for action in ["login", "recover"] {
+        for name in ["%2B12025550123", alias] {
+            let response = visit(
+                &app,
+                "/account/email",
+                guest,
+                Some(&format!("action={action}&email={name}")),
+            )
+            .await;
+            assert_eq!(response.status(), 400);
+        }
+    }
+    assert!(inbox.try_recv().is_err());
+    let challenge = html(ceremony(&app, guest, "login", json!({"email":alias})).await).await;
+    let assertion = key
+        .do_authentication(origin, serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    let signed = ceremony(&app, guest, "finish", json!(assertion)).await;
+    assert!(
+        html(visit(&app, "/account", cookie(&signed), None).await)
+            .await
+            .contains(alias)
+    );
+    let mut tx = conn.begin().await.unwrap();
+    let buyers = list_accounts(&mut tx, store, None, None, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(buyers.len(), 1);
+    assert_eq!(buyers[0].customer_id, 78);
+    let session = BuyerSession {
+        store,
+        account: buyers[0].account_id,
+        revision: buyers[0].revision,
+    };
+    let sale = buyer_order(&mut tx, session, PurchaseRef::Id(2))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sale.channel.as_deref(), Some("counter"));
+    for id in [1, 3] {
+        assert!(
+            buyer_order(&mut tx, session, PurchaseRef::Id(id))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    tx.commit().await.unwrap();
+    let expired = staff.approve(78, "+12025550123");
+    tokio::time::pause();
+    tokio::time::advance(std::time::Duration::from_secs(600)).await;
+    tokio::time::resume();
+    for (number, approval) in [
+        ("23", String::new()), // reassigned contact, no independent evidence
+        ("23", expired.to_string()),
+        ("23", proof.to_string()), // replay with a fresh code
+        ("24", staff.approve(78, "+12025550123").to_string()),
+        ("24", staff.approve(78, "+12025550124").to_string()), // staff typo
+    ] {
+        let page = visit(&app, "/account", "", None).await;
+        let guest = cookie(&page);
+        visit(
+            &app,
+            "/account/email",
+            guest,
+            Some(&format!("action=counter&email=%2B120255501{number}")),
+        )
+        .await;
+        let (_, code) = inbox.try_recv().unwrap();
+        let response = visit(
+            &app,
+            "/account/verify",
+            guest,
+            Some(&format!("code={code}&proof={approval}")),
+        )
+        .await;
+        assert_eq!(response.status(), 403);
+    }
+    // A second assisted enrollment gives the same person a separate account.
+    let page = visit(&app, "/account", "", None).await;
+    let guest = cookie(&page);
+    let proof = staff.approve(78, "+12025550123");
+    visit(
+        &app,
+        "/account/email",
+        guest,
+        Some("action=counter&email=%2B12025550123"),
+    )
+    .await;
+    let (_, code) = inbox.try_recv().unwrap();
+    let second = visit(
+        &app,
+        "/account/verify",
+        guest,
+        Some(&format!("code={code}&proof={proof}")),
+    )
+    .await;
+    assert_eq!(second.status(), 303);
+    assert!(
+        html(visit(&app, "/account", cookie(&signed), None).await)
+            .await
+            .contains(alias)
+    );
+    let mut tx = conn.begin().await.unwrap();
+    let buyers = list_accounts(&mut tx, store, None, None, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(buyers.len(), 2);
+    assert!(buyers.iter().all(|a| a.customer_id == 78));
+}
+
+#[tokio::test]
 async fn both_themes_offer_registration_without_claiming_guest_receipts() {
     for live in [false, true] {
         let (tx, rx) = mpsc::channel();

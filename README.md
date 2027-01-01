@@ -129,6 +129,17 @@ On registration, `web::account_shop` creates a new Core customer and account aft
 
 The application owns delivery, passkey verification, credentials and sessions. `accounts::Accounts::new` accepts a local delivery double; `with_standing` checks the trusted buyer and revision on access. The demo creates fresh customer and account IDs, never matching a contact to an existing customer. Do not use this inbox for real buyers: anyone who can read it can sign in. A deployed shop must supply private delivery, credential protection, a secure WebAuthn origin, abuse controls and retention policies.
 
+### Optional counter enrollment in a custom PostgreSQL preview
+
+The stock CLI previews have no register or staff approval service. To exercise the integration with fictional data, run `cargo +stable test --locked --test accounts counter_sms -- --ignored`. The test supplies a local inbox and a fixture representing two published counter sales and one guest order.
+
+1. Use [Core’s cashier-selected customer workflow](https://github.com/baskrel/baskrel/blob/cade1bed2f93679ea1199a8e04d34ecd4c95535d/docs/pages/how-to/selling/pos.md). Don’t request a code, send a message or require an account at checkout. Keep the store-local customer ID on the trusted server. The test fixture stands in for Core’s [sale completion](https://github.com/baskrel/baskrel/blob/cade1bed2f93679ea1199a8e04d34ecd4c95535d/crates/baskrel-pos-postgres/src/checkout.rs) and [buyer publication](https://github.com/baskrel/baskrel/blob/cade1bed2f93679ea1199a8e04d34ecd4c95535d/crates/baskrel-pos-postgres/src/customers.rs); do not copy its SQL into a register.
+2. Create a mutable `Accounts` instance with your local delivery double. Call `let staff = accounts.enable_counter_access(&db);` before passing `accounts` to `web::account_shop_with_accounts` with that same database. Keep the returned `CounterStaff` handle private. Only authorized staff who independently verified the buyer, for example against private receipt evidence, should call `staff.approve(customer, contact)`. Give the one-time approval to the buyer separately, never through the contact inbox. Don’t accept an ID or an order number alone as proof.
+3. On My account, request a code for the recorded fictional address or phone (`+12025550100`–`+12025550199`). The delivery double receives the destination and code. Submit the code and staff approval in the requesting browser. Each expires after ten minutes. If an attempt fails, request fresh codes. Restarting discards outstanding approvals.
+4. Save the displayed `counter-…` sign-in name and add a passkey. Sign back in with that name and passkey, not by email or SMS. If you lose the passkey, contact staff. Repeating enrollment creates a separate account for the same customer and leaves the first account active. Arrange to block a lost account separately.
+
+The server rechecks the exact directory entry and calls `register_verified_account`. It never selects a customer by contact alone. The profile itself doesn’t list purchases.
+
 ### Account routes and templates
 
 Each account mode accepts `Host: localhost:4317` and requires `Origin: http://localhost:4317` on **all** POSTs, including checkout. The usual shop routes remain available on that host. Both modes add:
@@ -136,14 +147,14 @@ Each account mode accepts `Host: localhost:4317` and requires `Origin: http://lo
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/account` | Show the sign-in forms or verified profile. |
-| POST | `/account/email` | Request a code with `email` and `action` (`register`, `login` or `recover`). |
-| POST | `/account/verify` | Submit `code` from the requesting browser. |
+| POST | `/account/email` | Request a code with `email` and `action` (`register`, `login` or `recover`; opt-in `counter` also accepts a fictional phone in `email`). |
+| POST | `/account/verify` | Submit `code` from the requesting browser. Counter enrollment also requires `proof` from staff. |
 | POST | `/account/logout` | End the current browser session. |
 | GET | `/account/passkey.js` | Load the browser WebAuthn client. |
 | POST | `/account/passkey/enroll`, `/account/passkey/save` | Start and complete passkey registration while signed in. |
-| POST | `/account/passkey/login`, `/account/passkey/finish` | Request a challenge by email address and submit the signed assertion. |
+| POST | `/account/passkey/login`, `/account/passkey/finish` | Request a challenge by email address or passkey sign-in name and submit the signed assertion. |
 
-Keep `templates/account.html` in every theme, even when accounts are off. The shared template flags `accounts` and `signed_in` control the navigation and guest receipt invitation. Only `account.html` receives `email`, which is empty for guests.
+Keep `templates/account.html` in every theme, even when accounts are off. The shared template flags `accounts` and `signed_in` control the navigation and guest receipt invitation. Only `account.html` receives `counter` (enrollment enabled) and `email` (email or passkey sign-in name, empty for guests).
 
 ### Try private guest tracking
 
