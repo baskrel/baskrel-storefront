@@ -7,6 +7,9 @@
   <p>{{ order.pickup | title }} pickup · No payment taken</p>
   {% with quote = order.quote %}{% include "summary.html" %}{% endwith %}
   <p class="muted">Local inventory updated. This pickup is a simulation.</p>
+  {% if accounts and not signed_in %}
+  <p><a href="/account">Register for future purchases</a>. This guest receipt won’t transfer to your account.</p>
+  {% endif %}
   <a class="button wide" href="/">Continue shopping</a>
 </section>
 {% endblock %}

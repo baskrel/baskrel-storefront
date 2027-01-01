@@ -1,4 +1,5 @@
 mod assets;
+pub use web::accounts;
 pub mod catalogue;
 pub mod database;
 mod dev;

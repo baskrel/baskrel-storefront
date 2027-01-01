@@ -21,13 +21,15 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 pub const ADDRESS: &str = "127.0.0.1:4317";
+pub mod accounts;
 type Shared = Arc<Mutex<Store>>;
 
 struct Store {
+    accounts: Option<accounts::Accounts>,
     shop: Shop,
     browsers: HashMap<Uuid, Session>,
     next_order: u64,
-    database: Option<Database>,
+    database: Option<Arc<Database>>,
     views: pages::Views,
 }
 
@@ -51,8 +53,68 @@ pub fn configured(
     database: Option<Database>,
     next_order: u64,
 ) -> Router {
-    let views = pages::templates(dev, name);
+    build(
+        products,
+        name,
+        dev,
+        headless,
+        database.map(Arc::new),
+        next_order,
+        None,
+    )
+}
+
+pub fn account_shop(
+    products: Vec<Product>,
+    name: &str,
+    dev: bool,
+    database: Database,
+    next: u64,
+    deliver: impl Fn(&str, Uuid) + Send + Sync + 'static,
+) -> Result<Router, String> {
+    let db = Arc::new(database);
+    let accounts = accounts::Accounts::new(deliver).persistent(db.clone())?;
+    Ok(build(
+        products,
+        name,
+        dev,
+        false,
+        Some(db),
+        next,
+        Some(accounts),
+    ))
+}
+
+pub fn account_demo(
+    products: Vec<Product>,
+    dev: bool,
+    headless: bool,
+    accounts: accounts::Accounts,
+) -> Router {
+    build(
+        products,
+        "Baskrel Supply",
+        dev,
+        headless,
+        None,
+        1001,
+        Some(accounts),
+    )
+}
+
+fn build(
+    products: Vec<Product>,
+    name: &str,
+    dev: bool,
+    headless: bool,
+    database: Option<Arc<Database>>,
+    next_order: u64,
+    accounts: Option<accounts::Accounts>,
+) -> Router {
+    let enabled = accounts.is_some() && !headless;
+    let views = pages::templates(dev, name, enabled);
     let store = Store {
+        accounts,
         shop: Shop::new(products),
         browsers: HashMap::new(),
         next_order,
@@ -64,6 +126,9 @@ pub fn configured(
         .route("/products.json", get(products_json))
         .route("/stock", get(stock));
     if !headless {
+        if enabled {
+            app = app.merge(accounts::routes());
+        }
         app = app
             .route("/", get(catalogue))
             .route("/products/{sku}", get(product))
@@ -79,20 +144,56 @@ pub fn configured(
             app.route("/assets/{file}", get(assets::get))
         };
     }
+    let persistent = enabled && store.database.is_some();
+    let state = Arc::new(Mutex::new(store));
+    if persistent {
+        app = app.layer(middleware::from_fn_with_state(
+            state.clone(),
+            authenticated_buyer,
+        ));
+    }
     app.layer(middleware::from_fn(move |request, next| {
-        local_only(request, next, dev && !headless)
+        local_only(request, next, dev && !headless, enabled)
     }))
-    .with_state(Arc::new(Mutex::new(store)))
+    .with_state(state)
 }
 
-async fn local_only(request: Request, next: Next, dev: bool) -> Result<Response, StatusCode> {
+// Project only the server-side identity. `current` rechecks standing in the
+// handler, and Core locks and verifies the same revision during acceptance.
+async fn authenticated_buyer(
+    State(state): State<Shared>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    use baskrel_orders_postgres::BuyerSession;
+    request.extensions_mut().remove::<BuyerSession>();
+    if let Some(id) = cookie(request.headers()) {
+        let store = state.lock().unwrap();
+        if let Some(buyer) = store.browsers.get(&id).and_then(|s| s.buyer) {
+            request.extensions_mut().insert(BuyerSession {
+                store: store.database.as_ref().unwrap().core_store_id(),
+                account: buyer.account,
+                revision: buyer.revision,
+            });
+        }
+    }
+    next.run(request).await
+}
+
+async fn local_only(
+    request: Request,
+    next: Next,
+    dev: bool,
+    accounts: bool,
+) -> Result<Response, StatusCode> {
     let headers = request.headers();
-    if !headers
-        .get(header::HOST)
-        .is_some_and(|value| value == ADDRESS)
+    let host = if accounts { "localhost:4317" } else { ADDRESS };
+    let origin = format!("http://{host}");
+    if !headers.get(header::HOST).is_some_and(|value| value == host)
         || headers
             .get(header::ORIGIN)
-            .is_some_and(|value| value != "http://127.0.0.1:4317")
+            .is_some_and(|value| value != &origin)
+        || (accounts && request.method() == "POST" && !headers.contains_key(header::ORIGIN))
     {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -101,7 +202,7 @@ async fn local_only(request: Request, next: Next, dev: bool) -> Result<Response,
     headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     let base = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
-    let policy = if dev {
+    let policy = if dev || accounts {
         format!("{base}; script-src 'self'; connect-src 'self'")
     } else {
         base.to_owned()
@@ -149,13 +250,35 @@ fn cookie(headers: &HeaderMap) -> Option<Uuid> {
 
 fn current(headers: &HeaderMap, store: &Store) -> Result<Uuid, Error> {
     cookie(headers)
-        .filter(|id| store.browsers.contains_key(id))
+        .filter(|id| {
+            store.browsers.get(id).is_some_and(|session| {
+                session.buyer.is_none_or(|buyer| {
+                    session
+                        .signed_in_at
+                        .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(8 * 3600))
+                        && store
+                            .accounts
+                            .as_ref()
+                            .is_some_and(|accounts| accounts.active(buyer))
+                })
+            })
+        })
         .ok_or(Error::Stale)
 }
 
 fn visit(state: &Shared, headers: &HeaderMap, page: Page) -> Response {
     let mut store = state.lock().unwrap();
     let id = current(headers, &store).unwrap_or_else(|_| Uuid::new_v4());
+    let page = if matches!(page, Page::Account(_)) {
+        let email = store
+            .browsers
+            .get(&id)
+            .and_then(|session| session.buyer)
+            .and_then(|buyer| store.accounts.as_ref()?.email(buyer));
+        Page::Account(email)
+    } else {
+        page
+    };
     let Store {
         browsers,
         views,

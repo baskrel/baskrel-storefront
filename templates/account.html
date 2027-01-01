@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}My account{% endblock %}
+{% block main %}
+<section class="panel">
+  <h1>My account</h1>
+  {% if email %}
+  <h2>Profile</h2>
+  <p>Verified email: {{ email }}</p>
+  <button type="button" data-passkey="enroll">Add a passkey</button>
+  <form method="post" action="/account/logout"><button>Sign out</button></form>
+  {% else %}
+  <p>Use a fictional address like ali@example.test. Copy the code from the corresponding file in the demo inbox printed at startup. Codes expire in ten minutes.</p>
+  <form method="post" action="/account/email">
+    <label>Demo email <input type="email" name="email" required placeholder="alias@example.test"></label>
+    <button name="action" value="register">Register</button>
+    <button name="action" value="login">Sign in by email</button>
+    <button type="button" data-passkey="login">Sign in with a passkey</button>
+    <button name="action" value="recover">Recover and sign out other devices</button>
+  </form>
+  <form method="post" action="/account/verify">
+    <label>Code from the local inbox <input name="code" autocomplete="one-time-code" required></label>
+    <button>Verify email</button>
+  </form>
+  {% endif %}
+  <p role="status" id="passkey-status"></p>
+  <script defer src="/account/passkey.js"></script>
+</section>
+{% endblock %}

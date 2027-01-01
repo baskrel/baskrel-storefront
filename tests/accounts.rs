@@ -1,0 +1,477 @@
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, header},
+    response::Response,
+};
+use baskrel_storefront::{accounts::Accounts, web};
+use std::sync::mpsc;
+use tower::ServiceExt;
+
+fn revision(html: &str) -> &str {
+    html.split_once(r#"name="revision" value=""#)
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0
+}
+
+#[tokio::test]
+async fn both_themes_offer_registration_without_claiming_guest_receipts() {
+    for live in [false, true] {
+        let (tx, rx) = mpsc::channel();
+        let products = baskrel_storefront::catalogue::import(include_bytes!("legacy.csv")).unwrap();
+        let app = web::account_demo(
+            products,
+            live,
+            false,
+            Accounts::new(move |_, code| tx.send(code).unwrap()),
+        );
+        let page = visit(&app, "/", "", None).await;
+        let id = cookie(&page).to_owned();
+        let page = html(page).await;
+        assert!(page.contains("My account"));
+        let add = format!("sku=mug&quantity=1&revision={}", revision(&page));
+        visit(&app, "/cart/add", &id, Some(&add)).await;
+        let checkout = html(visit(&app, "/checkout", &id, None).await).await;
+        let confirm = format!("revision={}&pickup=morning", revision(&checkout));
+        let order = visit(&app, "/checkout", &id, Some(&confirm)).await;
+        let path = order.headers()[header::LOCATION].to_str().unwrap();
+        assert!(
+            html(visit(&app, path, &id, None).await)
+                .await
+                .contains("Register")
+        );
+        visit(
+            &app,
+            "/account/email",
+            &id,
+            Some("email=ali@example.test&action=register"),
+        )
+        .await;
+        let signed = visit(
+            &app,
+            "/account/verify",
+            &id,
+            Some(&format!("code={}", rx.try_recv().unwrap())),
+        )
+        .await;
+        assert!(signed_in(&app, cookie(&signed)).await);
+        assert_eq!(visit(&app, path, cookie(&signed), None).await.status(), 404);
+        let other = web::account_demo(vec![], live, false, Accounts::new(|_, _| {}));
+        assert!(!signed_in(&other, cookie(&signed)).await);
+    }
+}
+#[tokio::test]
+async fn disabled_and_headless_shops_have_no_account_routes() {
+    let headless = web::account_demo(vec![], false, true, Accounts::new(|_, _| {}));
+    for app in [web::router(vec![]), headless] {
+        let r = app
+            .oneshot(
+                Request::get("/account")
+                    .header(header::HOST, web::ADDRESS)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 404);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_signed_in_browser_must_reauthenticate_after_eight_hours() {
+    let (tx, rx) = mpsc::channel();
+    let app = web::account_demo(
+        vec![],
+        false,
+        false,
+        Accounts::new(move |_, code| tx.send(code).unwrap()),
+    );
+    let signed = login(&app, &rx, "register").await;
+    tokio::time::advance(std::time::Duration::from_secs(8 * 3600)).await;
+    assert!(!signed_in(&app, &signed).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_codes_and_blocked_buyers_fail_closed() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let allowed = Arc::new(AtomicBool::new(true));
+    let standing = allowed.clone();
+    let (tx, rx) = mpsc::channel();
+    let accounts = Accounts::new(move |_, code| tx.send(code).unwrap())
+        .with_standing(move |_| standing.load(Ordering::SeqCst));
+    let app = web::account_demo(vec![], false, false, accounts);
+    let guest = visit(&app, "/account", "", None).await;
+    visit(
+        &app,
+        "/account/email",
+        cookie(&guest),
+        Some("email=ali@example.test&action=register"),
+    )
+    .await;
+    let code = rx.try_recv().unwrap();
+    tokio::time::advance(std::time::Duration::from_secs(600)).await;
+    assert_eq!(
+        visit(
+            &app,
+            "/account/verify",
+            cookie(&guest),
+            Some(&format!("code={code}"))
+        )
+        .await
+        .status(),
+        403
+    );
+    let signed = login(&app, &rx, "register").await;
+    allowed.store(false, Ordering::SeqCst);
+    assert!(!signed_in(&app, &signed).await);
+    assert_eq!(
+        ceremony(&app, &signed, "enroll", serde_json::json!({}))
+            .await
+            .status(),
+        403
+    );
+}
+
+async fn ceremony(app: &Router, id: &str, step: &str, body: serde_json::Value) -> Response {
+    app.clone()
+        .oneshot(
+            Request::post(format!("/account/passkey/{step}"))
+                .header(header::HOST, "localhost:4317")
+                .header(header::ORIGIN, "http://localhost:4317")
+                .header(header::COOKIE, id)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn passkey_requires_verified_enrollment_and_a_fresh_assertion() {
+    use serde_json::json;
+    use webauthn_authenticator_rs::{prelude::*, softpasskey::SoftPasskey};
+    let (tx, rx) = mpsc::channel();
+    let app = web::account_demo(
+        vec![],
+        false,
+        false,
+        Accounts::new(move |_, code| tx.send(code).unwrap()),
+    );
+    let origin = Url::parse("http://localhost:4317").unwrap();
+    let mut key = SoftPasskey::new(true);
+    let guest = visit(&app, "/account", "", None).await;
+    let guest = cookie(&guest);
+    assert_eq!(
+        ceremony(&app, guest, "enroll", json!({})).await.status(),
+        403
+    );
+    let one = login(&app, &rx, "register").await;
+    let challenge = html(ceremony(&app, &one, "enroll", json!({})).await).await;
+    let response = key
+        .do_registration(origin.clone(), serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    assert_eq!(
+        ceremony(&app, &one, "save", json!(response)).await.status(),
+        204
+    );
+    let challenge =
+        html(ceremony(&app, guest, "login", json!({"email":"ali@example.test"})).await).await;
+    let assertion = key
+        .do_authentication(origin, serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    let signed = ceremony(&app, guest, "finish", json!(assertion)).await;
+    assert!(signed_in(&app, cookie(&signed)).await);
+    assert_eq!(
+        ceremony(&app, guest, "finish", json!(assertion))
+            .await
+            .status(),
+        403
+    );
+}
+
+async fn login(app: &Router, rx: &mpsc::Receiver<uuid::Uuid>, action: &str) -> String {
+    let page = visit(app, "/account", "", None).await;
+    let guest = cookie(&page);
+    visit(
+        app,
+        "/account/email",
+        guest,
+        Some(&format!("email=ali@example.test&action={action}")),
+    )
+    .await;
+    let code = rx.try_recv().unwrap();
+    let result = visit(app, "/account/verify", guest, Some(&format!("code={code}"))).await;
+    cookie(&result).to_owned()
+}
+async fn signed_in(app: &Router, id: &str) -> bool {
+    html(visit(app, "/account", id, None).await)
+        .await
+        .contains("Verified email: ali@example.test")
+}
+#[tokio::test]
+async fn recovery_revokes_devices_and_logout_ends_the_new_session() {
+    let (tx, rx) = mpsc::channel();
+    let app = web::account_demo(
+        vec![],
+        false,
+        false,
+        Accounts::new(move |_, code| tx.send(code).unwrap()),
+    );
+    let one = login(&app, &rx, "register").await;
+    let two = login(&app, &rx, "login").await;
+    assert!(signed_in(&app, &one).await && signed_in(&app, &two).await);
+    let recovered = login(&app, &rx, "recover").await;
+    assert!(!signed_in(&app, &one).await && !signed_in(&app, &two).await);
+    assert!(signed_in(&app, &recovered).await);
+    assert_eq!(
+        visit(&app, "/account/logout", &recovered, Some(""))
+            .await
+            .status(),
+        303
+    );
+    assert!(!signed_in(&app, &recovered).await);
+}
+
+async fn visit(app: &Router, path: &str, cookie: &str, form: Option<&str>) -> Response {
+    let mut req = Request::builder()
+        .uri(path)
+        .header(header::HOST, "localhost:4317")
+        .header(header::COOKIE, cookie);
+    if form.is_some() {
+        req = req
+            .method("POST")
+            .header(header::ORIGIN, "http://localhost:4317")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    }
+    app.clone()
+        .oneshot(
+            req.body(Body::from(form.unwrap_or_default().to_owned()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+fn cookie(r: &Response) -> &str {
+    r.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+}
+async fn html(r: Response) -> String {
+    String::from_utf8(to_bytes(r.into_body(), 65536).await.unwrap().to_vec()).unwrap()
+}
+#[tokio::test]
+async fn another_buyer_cannot_select_a_profile_or_repeat_a_registration() {
+    let (tx, rx) = mpsc::channel();
+    let app = web::account_demo(
+        vec![],
+        false,
+        false,
+        Accounts::new(move |_, code| tx.send(code).unwrap()),
+    );
+    let first = login(&app, &rx, "register").await;
+    let page = visit(&app, "/account", "", None).await;
+    let guest = cookie(&page);
+    visit(
+        &app,
+        "/account/email",
+        guest,
+        Some("email=ali@example.test&action=register"),
+    )
+    .await;
+    assert!(rx.try_recv().is_err());
+    visit(
+        &app,
+        "/account/email",
+        guest,
+        Some("email=sam@example.test&action=register"),
+    )
+    .await;
+    let code = rx.try_recv().unwrap();
+    let second = visit(
+        &app,
+        "/account/verify",
+        guest,
+        Some(&format!("code={code}")),
+    )
+    .await;
+    let profile = html(
+        visit(
+            &app,
+            "/account?email=ali@example.test",
+            cookie(&second),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert!(profile.contains("Verified email: sam@example.test"));
+    assert!(!profile.contains("ali@example.test"));
+    assert!(signed_in(&app, &first).await);
+}
+
+#[tokio::test]
+async fn registration_verifies_once_and_rotates_the_session() {
+    let (tx, rx) = mpsc::channel();
+    let app = web::account_demo(
+        vec![],
+        false,
+        false,
+        Accounts::new(move |email, code| tx.send((email.to_owned(), code)).unwrap()),
+    );
+    let page = visit(&app, "/account", "", None).await;
+    let guest = cookie(&page);
+    let send = visit(
+        &app,
+        "/account/email",
+        guest,
+        Some("email=ali@example.test&action=register"),
+    )
+    .await;
+    assert_eq!(send.status(), 303);
+    let (email, code) = rx.try_recv().unwrap();
+    assert_eq!(email, "ali@example.test");
+    let form = format!("code={code}");
+    let signed = visit(&app, "/account/verify", guest, Some(&form)).await;
+    assert_eq!(signed.status(), 303);
+    assert_ne!(cookie(&signed), guest);
+    assert!(
+        html(visit(&app, "/account?customer=other", cookie(&signed), None).await)
+            .await
+            .contains("Verified email: ali@example.test")
+    );
+    assert_eq!(
+        visit(&app, "/account/verify", guest, Some(&form))
+            .await
+            .status(),
+        403
+    );
+}
+
+#[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
+async fn persistent_login_survives_restart_but_browser_sessions_do_not() {
+    let root = tempfile::tempdir().unwrap();
+    let open = || {
+        let db = baskrel_storefront::database::Database::open(root.path(), b"").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let app = web::account_shop(vec![], "Local", false, db, 1001, move |_, code| {
+            tx.send(code).unwrap()
+        })
+        .unwrap();
+        (app, rx)
+    };
+    let (app, rx) = open();
+    let old = login(&app, &rx, "register").await;
+    assert!(signed_in(&app, &old).await);
+    use serde_json::json;
+    use webauthn_authenticator_rs::{prelude::*, softpasskey::SoftPasskey};
+    let origin = Url::parse("http://localhost:4317").unwrap();
+    let mut key = SoftPasskey::new(true);
+    let challenge = html(ceremony(&app, &old, "enroll", json!({})).await).await;
+    let response = key
+        .do_registration(origin.clone(), serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    assert_eq!(
+        ceremony(&app, &old, "save", json!(response)).await.status(),
+        204
+    );
+    drop(app);
+    let (app, rx) = open();
+    let guest = visit(&app, "/account", "", None).await;
+    let guest = cookie(&guest);
+    let challenge =
+        html(ceremony(&app, guest, "login", json!({"email":"ali@example.test"})).await).await;
+    let assertion = key
+        .do_authentication(origin, serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    let signed = ceremony(&app, guest, "finish", json!(assertion)).await;
+    assert!(signed_in(&app, cookie(&signed)).await);
+
+    assert!(!signed_in(&app, &old).await);
+    let fresh = login(&app, &rx, "login").await;
+    assert!(signed_in(&app, &fresh).await);
+}
+
+#[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
+async fn core_accepts_the_session_buyer_and_blocks_stale_devices() {
+    use baskrel_customer_accounts_postgres::{block_account, list_accounts};
+    use baskrel_orders_postgres::{BuyerSession, PurchaseRef, buyer_order};
+    use sqlx::Connection;
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    let store = db.core_store_id();
+    let mut conn = db.connect().await.unwrap();
+    let (tx, rx) = mpsc::channel();
+    let app = web::account_shop(
+        baskrel_storefront::catalogue::import(csv).unwrap(),
+        "Local",
+        true,
+        db,
+        1001,
+        move |_, code| tx.send(code).unwrap(),
+    )
+    .unwrap();
+    let first = login(&app, &rx, "register").await;
+    let page = html(visit(&app, "/", &first, None).await).await;
+    let add = format!("sku=mug&quantity=1&revision={}", revision(&page));
+    visit(&app, "/cart/add", &first, Some(&add)).await;
+    let checkout = html(visit(&app, "/checkout", &first, None).await).await;
+    let confirm = format!("revision={}&pickup=morning&account=1", revision(&checkout));
+    let order = visit(&app, "/checkout", &first, Some(&confirm)).await;
+    assert_eq!(order.status(), 303);
+    let path = order.headers()[header::LOCATION].to_str().unwrap();
+    assert_eq!(visit(&app, path, &first, None).await.status(), 200);
+    let mut tx = conn.begin().await.unwrap();
+    let account = list_accounts(&mut tx, store, None, None, None, 2)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    let buyer = BuyerSession {
+        store,
+        account: account.account_id,
+        revision: 1,
+    };
+    assert!(
+        buyer_order(&mut tx, buyer, PurchaseRef::Id(1001))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    tx.commit().await.unwrap();
+    let recovered = login(&app, &rx, "recover").await;
+    assert!(!signed_in(&app, &first).await);
+    assert!(signed_in(&app, &recovered).await);
+    let mut tx = conn.begin().await.unwrap();
+    block_account(
+        &mut tx,
+        store,
+        buyer.account,
+        2,
+        None,
+        1,
+        account.created_at_ms + 60000,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(!signed_in(&app, &recovered).await);
+    assert_eq!(
+        visit(&app, "/checkout", &recovered, Some(&confirm))
+            .await
+            .status(),
+        409
+    );
+}

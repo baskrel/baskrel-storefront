@@ -147,6 +147,66 @@ impl Store {
 async fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [op, rest @ ..] if op == "account-demo" || op == "account-shop" => {
+            let live = match rest {
+                [] => false,
+                [flag] if flag == "--live" => true,
+                _ => {
+                    return Err(format!(
+                        "Usage: baskrel-storefront {} [--live]",
+                        op.to_string_lossy()
+                    ));
+                }
+            };
+            if in_container() {
+                return Err("Run the account demo on a native loopback host.".into());
+            }
+            let project = if op == "account-shop" {
+                let project = Project::load()?;
+                if project.headless {
+                    return Err("Accounts are disabled in headless projects.".into());
+                }
+                if Path::new("local").is_symlink() {
+                    return Err("Refusing symlinked database storage".into());
+                }
+                Some(project)
+            } else {
+                None
+            };
+            let listener = bind().await?;
+            let inbox = tempfile::tempdir().map_err(|e| e.to_string())?;
+            println!("Demo inbox: {}", inbox.path().display());
+            let deliver = move |email: &str, code: uuid::Uuid| {
+                if fs::write(inbox.path().join(email), code.to_string()).is_err() {
+                    eprintln!("Could not write the demo inbox.")
+                }
+            };
+            let (app, mode) = if let Some(project) = project {
+                let input = project.source()?;
+                let mut products = if input.is_empty() {
+                    vec![]
+                } else {
+                    catalogue::import(&input)?
+                };
+                let db = Database::open(Path::new("local/account-shop"), &input)?;
+                let next = db.restore(&mut products)?;
+                (
+                    web::account_shop(products, &project.name, live, db, next, deliver)?,
+                    "PostgreSQL account shop",
+                )
+            } else {
+                let accounts = baskrel_storefront::accounts::Accounts::new(deliver);
+                (
+                    web::account_demo(catalogue::import(DEMO)?, live, false, accounts),
+                    "disposable account demo",
+                )
+            };
+            println!("Open http://localhost:4317/ ({mode})");
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown())
+                .await
+                .map_err(|e| e.to_string())
+        }
         [op, path] if op == "check-import" => {
             let (_, info) = project::inspect(&project::read(Path::new(path))?)?;
             println!("{info}");

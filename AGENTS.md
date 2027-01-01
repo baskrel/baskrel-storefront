@@ -14,6 +14,8 @@ Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on al
 
 Check exit codes. Wait for your own process to report its URL before making requests. If port 4317 is busy, leave the existing service alone. Do not query it.
 
+For the optional [passwordless account demo](README.md#try-passwordless-accounts), use `localhost` instead of `127.0.0.1` in every request below. `account-demo` and `account-shop` require the WebAuthn hostname and fictional addresses. Only `account-shop` uses the project catalogue and its own PostgreSQL cluster in `local/account-shop`. Do not use real identities or read out inbox codes. Skip the MCP check for this demo: the assistant only supports the numeric loopback host.
+
 Check `/products.json` for every shop. An empty store returns `[]` and the native checkout probe reports `no_stock`. Use the second request only for the sample. For a custom catalogue, choose a SKU from the live listing.
 
 ```sh

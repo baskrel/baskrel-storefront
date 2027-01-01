@@ -15,9 +15,9 @@ mod acceptance;
 
 // The synchronous checkout callback must finish before the in-memory cart
 // changes. Run SQLx outside the caller's (possibly current-thread) runtime.
-fn run_sql<F: Future<Output = Result<(), String>>>(
+pub(crate) fn run_sql<T: Send, F: Future<Output = Result<T, String>>>(
     task: impl FnOnce() -> F + Send,
-) -> Result<(), String> {
+) -> Result<T, String> {
     std::thread::scope(|scope| {
         scope
             .spawn(|| {

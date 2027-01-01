@@ -16,6 +16,7 @@ baskrel-orders-postgres = { git = "https://github.com/baskrel/baskrel.git", rev 
 baskrel-tax = { git = "https://github.com/baskrel/baskrel.git", rev = "0b5ca8691c0466e2d324abf7958d7ce82461abb4" }
 baskrel-values = { git = "https://github.com/baskrel/baskrel.git", rev = "0b5ca8691c0466e2d324abf7958d7ce82461abb4" }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+webauthn-rs = { version = "0.6.3", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 csv = "1.4"
 minijinja = { version = "2", features = ["urlencode"] }
@@ -29,6 +30,8 @@ tempfile = "3"
 sha2 = "0.10"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
 tower = { version = "0.5", features = ["util"] }
 
 [workspace]

@@ -47,6 +47,7 @@ fn listing<'a>(product: &'a Product, session: &Session) -> Listing<'a> {
 }
 
 pub enum Page {
+    Account(Option<String>),
     Catalogue(Search),
     Product(String),
     Cart,
@@ -55,6 +56,7 @@ pub enum Page {
 }
 
 pub const TEMPLATES: &[(&str, &str)] = &[
+    ("account.html", include_str!("../templates/account.html")),
     ("base.html", include_str!("../templates/base.html")),
     (
         "catalogue.html",
@@ -68,11 +70,12 @@ pub const TEMPLATES: &[(&str, &str)] = &[
 ];
 
 pub struct Views {
+    accounts: bool,
     name: String,
     embedded: Option<Environment<'static>>,
 }
 
-pub fn templates(dev: bool, name: &str) -> Views {
+pub fn templates(dev: bool, name: &str, accounts: bool) -> Views {
     let embedded = (!dev).then(|| {
         let mut env = environment();
         for &(name, source) in TEMPLATES {
@@ -82,6 +85,7 @@ pub fn templates(dev: bool, name: &str) -> Views {
         env
     });
     Views {
+        accounts,
         name: name.to_owned(),
         embedded,
     }
@@ -103,8 +107,9 @@ pub fn render(
     session: &Session,
 ) -> Result<(StatusCode, String), Error> {
     let cart = shop.quote(&session.cart)?;
-    let shared = context! { cart, revision => session.revision, shop_name => &views.name };
+    let shared = context! { cart, revision => session.revision, shop_name => &views.name, accounts => views.accounts, signed_in => session.buyer.is_some() };
     let (name, data) = match page {
+        Page::Account(email) => ("account.html", context! {email,..shared}),
         Page::Catalogue(search) => {
             let query = search.q.trim().to_lowercase();
             let categories: BTreeSet<_> =

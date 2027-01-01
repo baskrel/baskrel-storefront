@@ -55,6 +55,8 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 
 For Podman or Docker, follow the README. The standalone image always runs the disposable sample. Compose uses this shop’s settings and keeps orders in a separate PostgreSQL volume. Rebuild after changing feature crates. Keep private files out of the build context.
 
+The optional passwordless previews in [README.md](README.md) under “Try passwordless accounts” require localhost instead of the numeric address below. Use fictional buyers only. The disposable account demo ignores the project catalogue. The PostgreSQL account shop uses the project catalogue but keeps its own cluster, separate from ordinary dev and Compose. Do not read out inbox codes.
+
 Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on all container interfaces. Publish port 4317 only on host loopback and avoid host networking.
 
 ## Set up and run
@@ -145,6 +147,8 @@ There is no update command and no automatic merge. Take these steps in order and
    ```sh
    git diff --no-index src ../<fresh-shop>/src
    ```
+
+   Copy `templates/account.html` from the fresh shop if missing. The binary embeds it even when accounts are disabled. Merge the optional account links into your existing base and receipt templates without replacing your theme.
 
    Take new pins by copying `Cargo.toml` and `Cargo.lock` from the fresh shop, then add your feature dependency lines again. Bring over the other shared changes, keeping your own. If both sides changed the same code, or the newer starter changes a migration you have applied, stop and ask. Only after every change is in, run `cargo +stable check --workspace` to refresh `Cargo.lock`.
 

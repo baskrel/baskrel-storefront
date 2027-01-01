@@ -104,11 +104,46 @@ See [how the sample becomes a pickup catalogue](fixtures/README.md) for variatio
 2. Choose a pickup window and place a demo order. The server rechecks availability. Stock drops to two units with one online. No payment or actual pickup takes place.
 3. Compare [the catalogue API](http://127.0.0.1:4317/products.json) with the [optional read-only MCP connector](mcp/README.md). Prices use integer cents. The core shop works without Node.js or browser JavaScript.
 
-Submitting the same cart revision and pickup window again returns the same receipt. Only the latest receipt is available in that browser session. Both retries and receipt access require the same guest session or the same signed-in store, account and account revision. If saving fails, the cart stays intact. Review it before retrying.
+Submitting the same cart revision and pickup window again returns the same receipt. Only the latest receipt is available in that browser session. Guest retries and receipt access require the same guest session. In `account-shop`, signed-in purchases also require the same store, account and account revision. If saving fails, the cart stays intact. Review it before retrying.
 
-Guest checkout needs no account. For signed-in checkout, authentication middleware must supply a trusted Core `BuyerSession` request extension on both confirmation and receipt requests. Never build it from form fields. Only PostgreSQL-backed checkout checks the account and revision with Core before accepting a purchase. If verification fails, checkout stops rather than falling back to guest checkout.
+Only `account-shop` installs authentication middleware that supplies a trusted Core `BuyerSession` request extension on both confirmation and receipt requests. The disposable `account-demo` signs users in for the profile and passkey flows, but checkout still records guest purchases and receipts. Never build it from form fields. Only PostgreSQL-backed checkout checks the account and revision with Core before accepting a purchase. If verification fails, checkout stops rather than falling back to guest checkout.
 
 **Using your own data** — try the [simple CSV example](tests/legacy.csv) with the dry run above. Review [import rules and skipped rows](fixtures/README.md#importing-a-separate-file) before selecting a catalogue. Keep merchant exports out of Git.
+
+## Try passwordless accounts
+
+Guest checkout stays available. Ordinary previews and headless shops have accounts off. For fictional buyers only, choose a native loopback preview:
+
+- `cargo +stable run --locked -- account-demo` uses the embedded sample and forgets users, orders and passkeys on exit. It never opens a persistent shop.
+- `cargo +stable run --locked -- account-shop` uses the project catalogue and requires PostgreSQL server tools. It opens a separate cluster under `local/account-shop/pgdata`, not the ordinary dev or Compose database. It runs the [durable shop migrations](#keep-orders-across-catalogue-edits) and creates `local_logins` for fictional addresses and passkeys. Back up this entire stopped cluster separately before upgrades. To roll back restore that backup with its matching binary; later registrations, recoveries and orders will be lost. Never point this preview at real data.
+
+Run either command from the project root. Add `--live` to edit the theme. Note the temporary inbox path. Wait for the process to print `Open http://localhost:4317/` before opening [My account](http://localhost:4317/account). Use `localhost`, not the numeric loopback address: WebAuthn binds passkeys to the site name.
+
+1. Register a fictional address such as `ali@example.test` (1–64 ASCII letters, digits or hyphens before `@example.test`). Copy the code from the file named after the lowercase address in the temporary inbox. Enter it in the same browser within ten minutes.
+2. Add a passkey with a recent WebAuthn browser and a test authenticator. Sign out, enter the same address and sign back in with that passkey in the same browser profile. In another profile, request a new email code to sign in.
+3. Sign out to end one session. Recovery requires a new email code, ends all previous sessions and removes registered passkeys. Sessions expire after eight hours.
+
+Neither mode sends email. Signing in clears the session receipt and never claims previous orders. Restarting ends all browser sessions and outstanding challenges. In `account-shop`, users, passkeys, orders and stock survive restarts. Sign back in to buy again. The profile shows the verified address, not an order history or saved addresses.
+
+On registration, `web::account_shop` creates a new Core customer and account after verification. It never matches an existing customer by contact. Middleware derives `BuyerSession` from the browser session and shop. Protected requests check standing and revision with Core, and checkout checks again when saving. Recovery advances the Core revision and clears passkeys in one transaction.
+
+The application owns delivery, passkey verification, credentials and sessions. `accounts::Accounts::new` accepts a local delivery double; `with_standing` checks the trusted buyer and revision on access. The demo creates fresh customer and account IDs, never matching a contact to an existing customer. Do not use this inbox for real buyers: anyone who can read it can sign in. A deployed shop must supply private delivery, credential protection, a secure WebAuthn origin, abuse controls and retention policies.
+
+### Account routes and templates
+
+Each account mode accepts `Host: localhost:4317` and requires `Origin: http://localhost:4317` on **all** POSTs, including checkout. The usual shop routes remain available on that host. Both modes add:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/account` | Show the sign-in forms or verified profile. |
+| POST | `/account/email` | Request a code with `email` and `action` (`register`, `login` or `recover`). |
+| POST | `/account/verify` | Submit `code` from the requesting browser. |
+| POST | `/account/logout` | End the current browser session. |
+| GET | `/account/passkey.js` | Load the browser WebAuthn client. |
+| POST | `/account/passkey/enroll`, `/account/passkey/save` | Start and complete passkey registration while signed in. |
+| POST | `/account/passkey/login`, `/account/passkey/finish` | Request a challenge by email address and submit the signed assertion. |
+
+Keep `templates/account.html` in every theme, even when accounts are off. The shared template flags `accounts` and `signed_in` control the navigation and guest receipt invitation. Only `account.html` receives `email`, which is empty for guests.
 
 ## Local storage
 
@@ -145,8 +180,9 @@ cargo +stable build --locked
 npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 export SITE_CHROMIUM=/path/to/chromium
 node tests/browser.cjs
+node tests/accounts.cjs
 node tests/dev.cjs
-cargo +stable test --locked --lib --test commands --test database -- --ignored
+cargo +stable test --locked --lib --test commands --test database --test accounts -- --ignored
 ```
 
 The original code is [MIT licensed](LICENSE). Keep the [WooCommerce license and notices](fixtures/LICENSE-WooCommerce.txt) with the sample.

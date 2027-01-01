@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub struct Session {
+    pub signed_in_at: Option<tokio::time::Instant>,
+    pub buyer: Option<crate::accounts::Buyer>,
     pub cart: Cart,
     pub revision: Uuid,
     pub receipt: Option<Receipt>,
@@ -15,6 +17,8 @@ impl Default for Session {
     fn default() -> Self {
         // Old tabs must stay stale even if a restart creates a new cart with the same edits.
         Self {
+            signed_in_at: None,
+            buyer: None,
             cart: Cart::default(),
             revision: Uuid::new_v4(),
             receipt: None,
