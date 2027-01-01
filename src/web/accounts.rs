@@ -4,6 +4,7 @@ use tokio::time::{Duration, Instant};
 mod assistants;
 mod companies;
 mod history;
+pub(super) use companies::reconcile;
 pub(crate) use companies::{Selection, choices};
 mod passkeys;
 mod persistent;
@@ -107,8 +108,12 @@ impl Accounts {
         self
     }
 
+    pub(super) fn recognizes(&self, buyer: Buyer) -> bool {
+        self.users.values().any(|u| *u == buyer)
+    }
+
     pub(super) fn active(&self, buyer: Buyer) -> bool {
-        self.users.values().any(|u| *u == buyer) && (self.standing)(buyer)
+        self.recognizes(buyer) && (self.standing)(buyer)
     }
 
     pub(super) fn email(&self, buyer: Buyer) -> Option<String> {
@@ -132,11 +137,15 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/account/logout", post(logout))
 }
 
+pub(super) fn forget(store: &mut Store, id: Uuid) {
+    store.browsers.remove(&id);
+    store.accounts.as_mut().unwrap().pending.remove(&id);
+}
+
 async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Redirect {
     let mut store = state.lock().unwrap();
     if let Some(id) = cookie(&headers) {
-        store.browsers.remove(&id);
-        store.accounts.as_mut().unwrap().pending.remove(&id);
+        forget(&mut store, id);
     }
     Redirect::to("/account")
 }

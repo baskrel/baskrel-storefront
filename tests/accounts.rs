@@ -1143,6 +1143,69 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
             .await
             .contains("#1003")
     );
+    review(&mut conn, 3, &[Permission::ViewCompanyOrders]).await;
+    switch(1).await;
+    tokio::time::pause();
+    tokio::time::advance(std::time::Duration::from_secs(8 * 3600)).await;
+    tokio::time::resume();
+    assert_signed_out(&app, &ali, &stale).await;
+
+    let select = async |id: &str| {
+        let page = html(visit(&app, "/account", id, None).await).await;
+        let form = format!("company=1&revision={}", revision(&page));
+        assert_eq!(
+            visit(&app, "/account/context", id, Some(&form))
+                .await
+                .status(),
+            303
+        );
+        assert_eq!(visit(&app, former, id, None).await.status(), 200);
+    };
+    let old = login(&app, &inbox, "login").await;
+    select(&old).await;
+    let fresh = login(&app, &inbox, "recover").await;
+    assert_signed_out(&app, &old, &stale).await;
+    select(&fresh).await;
+    let mut tx = conn.begin().await.unwrap();
+    use baskrel_customer_accounts_postgres::{block_account, list_accounts};
+    let account = list_accounts(&mut tx, store, None, None, None, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|a| a.customer_id == customer)
+        .unwrap();
+    block_account(
+        &mut tx,
+        store,
+        account.account_id,
+        account.revision,
+        None,
+        1,
+        account.updated_at_ms + 1,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_signed_out(&app, &fresh, &stale).await;
+}
+
+async fn assert_signed_out(app: &Router, id: &str, stale: &str) {
+    for (path, form, status) in [
+        ("/", None, 200),
+        ("/account", None, 200),
+        ("/account/orders", None, 303),
+        ("/account/orders/1004", None, 404),
+        ("/checkout", Some(stale), 409),
+        ("/account/logout", Some(""), 303),
+    ] {
+        let response = visit(app, path, id, form).await;
+        assert_eq!(response.status(), status, "{path}");
+        let page = html(response).await;
+        assert!(!page.contains("Verified email:") && !page.contains("#1004"));
+        if status == 404 {
+            assert!(page.is_empty());
+        }
+    }
 }
 
 async fn signed_in(app: &Router, id: &str) -> bool {

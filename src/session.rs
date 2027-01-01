@@ -82,6 +82,11 @@ impl Receipt {
 }
 
 impl Session {
+    pub(crate) fn unexpired(&self) -> bool {
+        self.signed_in_at
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(8 * 3600))
+    }
+
     pub fn select(&mut self, company: Option<crate::accounts::Selection>) {
         let key = |c: crate::accounts::Selection| (c.id, c.member);
         self.parked

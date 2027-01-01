@@ -191,35 +191,25 @@ async fn authenticated_buyer(
     if let Some(id) = cookie(request.headers()) {
         let mut store = state.lock().unwrap();
         if let Some(buyer) = store.browsers.get(&id).and_then(|s| s.buyer) {
-            if let Some(selected) = store.browsers[&id].company {
-                let choices = match accounts::choices(store.database.as_ref().unwrap(), buyer) {
-                    Ok(choices) => choices,
-                    Err(code) => return code.into_response(),
-                };
-                let live = choices
-                    .into_iter()
-                    .find(|c| c.id == selected.id && c.member == selected.member);
-                if live != Some(selected) {
-                    store.browsers.get_mut(&id).unwrap().select(live);
-                    if live.is_none() && request.uri().path().starts_with("/account/orders/") {
-                        return StatusCode::NOT_FOUND.into_response();
-                    }
-                    if live.is_none() || request.method() == "POST" {
-                        return Error::Stale.into_response();
-                    }
-                }
-                if live.is_some_and(|c| c.purchase.is_none())
-                    && !request.uri().path().starts_with("/account")
-                    && !request.uri().path().starts_with("/assets/")
-                {
-                    return Redirect::to("/account").into_response();
+            let accounts = store.accounts.as_ref().unwrap();
+            let valid = store.browsers[&id].unexpired() && accounts.recognizes(buyer);
+            let result = if valid {
+                accounts::reconcile(&mut store, id, buyer, &request)
+            } else {
+                Err(StatusCode::UNAUTHORIZED)
+            };
+            match result {
+                Err(StatusCode::UNAUTHORIZED) => accounts::forget(&mut store, id),
+                Err(code) => return code.into_response(),
+                Ok(Some(response)) => return response,
+                Ok(None) => {
+                    request.extensions_mut().insert(BuyerSession {
+                        store: store.database.as_ref().unwrap().core_store_id(),
+                        account: buyer.account,
+                        revision: buyer.revision,
+                    });
                 }
             }
-            request.extensions_mut().insert(BuyerSession {
-                store: store.database.as_ref().unwrap().core_store_id(),
-                account: buyer.account,
-                revision: buyer.revision,
-            });
         }
     }
     next.run(request).await
@@ -308,9 +298,7 @@ fn current(headers: &HeaderMap, store: &Store) -> Result<Uuid, Error> {
         .filter(|id| {
             store.browsers.get(id).is_some_and(|session| {
                 session.buyer.is_none_or(|buyer| {
-                    session
-                        .signed_in_at
-                        .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(8 * 3600))
+                    session.unexpired()
                         && store
                             .accounts
                             .as_ref()

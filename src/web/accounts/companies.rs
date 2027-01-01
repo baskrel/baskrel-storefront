@@ -19,14 +19,25 @@ pub(crate) fn choices(db: &Database, buyer: Buyer) -> Result<Vec<Selection>, Sta
         let mut conn = db.connect().await.map_err(|e| e.to_string())?;
         let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
         let store = db.core_store_id();
-        let account = baskrel_customer_accounts_postgres::verify_session_revision(
+        use baskrel_customer_accounts_postgres::Error as AccountError;
+        let account = match baskrel_customer_accounts_postgres::verify_session_revision(
             &mut tx,
             store,
             buyer.account,
             buyer.revision,
         )
         .await
-        .map_err(|e| e.to_string())?;
+        {
+            Ok(account) if account.customer_id == buyer.customer => account,
+            Ok(_)
+            | Err(
+                AccountError::Blocked
+                | AccountError::Missing
+                | AccountError::Conflict
+                | AccountError::ApprovalRequired(_),
+            ) => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
         let person = account.customer_id;
         let memberships = companies::list_memberships_for_buyer(&mut tx, store, person)
             .await
@@ -74,9 +85,40 @@ pub(crate) fn choices(db: &Database, buyer: Buyer) -> Result<Vec<Selection>, Sta
             });
         }
         tx.commit().await.map_err(|e| e.to_string())?;
-        Ok(choices)
+        Ok(Some(choices))
     })
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    .ok_or(StatusCode::UNAUTHORIZED)
+}
+
+pub(in crate::web) fn reconcile(
+    store: &mut Store,
+    id: Uuid,
+    buyer: Buyer,
+    request: &Request,
+) -> Result<Option<Response>, StatusCode> {
+    if let Some(selected) = store.browsers[&id].company {
+        let choices = choices(store.database.as_ref().unwrap(), buyer)?;
+        let live = choices
+            .into_iter()
+            .find(|c| c.id == selected.id && c.member == selected.member);
+        if live != Some(selected) {
+            store.browsers.get_mut(&id).unwrap().select(live);
+            if live.is_none() && request.uri().path().starts_with("/account/orders/") {
+                return Err(StatusCode::NOT_FOUND);
+            }
+            if live.is_none() || request.method() == "POST" {
+                return Ok(Some(Error::Stale.into_response()));
+            }
+        }
+        if live.is_some_and(|c| c.purchase.is_none())
+            && !request.uri().path().starts_with("/account")
+            && !request.uri().path().starts_with("/assets/")
+        {
+            return Ok(Some(Redirect::to("/account").into_response()));
+        }
+    }
+    Ok(None)
 }
 
 #[derive(Deserialize)]
