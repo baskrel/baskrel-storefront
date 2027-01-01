@@ -1,4 +1,18 @@
 use serde_json::Value;
+
+#[test]
+fn account_demo_rejects_external_catalogues() {
+    let root = tempfile::tempdir().unwrap();
+    let result = run(root.path(), &["account-demo", "products.csv"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("account-demo [--live]"));
+    let result = run(root.path(), &["account-shop", "--live", "--companies"]);
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("account-shop [--companies] [--assistants] [--live]")
+    );
+}
 use std::{
     fs,
     process::{Command, Output},
@@ -144,4 +158,18 @@ fn container_store_does_not_fall_back_to_a_disposable_demo_without_its_mount() {
         .output()
         .unwrap();
     assert!(!output.status.success());
+}
+
+#[test]
+fn account_shop_requires_a_browser_project() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("baskrel.toml"),
+        "name='Private'\ncatalogue='empty'\nheadless=true",
+    )
+    .unwrap();
+    let result = run(root.path(), &["account-shop"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("headless"));
+    assert!(!root.path().join("local").exists());
 }

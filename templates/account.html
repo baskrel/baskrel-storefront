@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}{% if orders %}Orders{% else %}My account{% endif %}{% endblock %}
+{% block main %}
+<section class="{% if email and history %}history{% else %}panel{% endif %}">
+  <h1>{% if orders %}Orders{% else %}My account{% endif %}</h1>
+  {% if email %}
+  {% if history %}
+  {% if companies %}
+  <form method="post" action="/account/context">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <label>Shopping for
+      <select name="company">
+        <option value="0"{% if not company %} selected{% endif %}>Personal</option>
+        {% for id in companies %}<option value="{{ id }}"{% if company == id %} selected{% endif %}>Company {{ id }}</option>{% endfor %}
+      </select>
+    </label>
+    <button>Switch</button>
+  </form>
+  {% if reviewer %}<p>All company orders · Company {{ company }}</p>{% endif %}
+  {% if history_only %}<p>You can view past purchases. Shopping is unavailable for this company.</p>{% endif %}
+  {% endif %}
+  <nav aria-label="My account">
+    <a href="/account"{% if not orders %} aria-current="page"{% endif %}>Overview</a>
+    <a href="/account/orders"{% if orders %} aria-current="page"{% endif %}>Orders</a>
+    {% if connections is not none %}<a href="#assistants">Connected assistants</a>{% endif %}
+    <a href="#profile">Profile</a>
+  </nav>
+  {% if orders %}
+  <form class="order-filters" aria-label="Filter orders" action="/account/orders">
+    <label>Search orders
+      <input type="search" name="q" value="{{ filters.q }}" placeholder="Number or product name" maxlength="256">
+    </label>
+    <label>Status
+      <select name="status">
+        <option value="">All statuses</option>
+        {% for status in ["open", "completed", "cancelled"] %}
+        <option value="{{ status }}"{% if filters.status == status %} selected{% endif %}>{{ status | capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Channel
+      <select name="channel">
+        <option value="">All channels</option>
+        {% for channel in ["online", "counter"] %}
+        <option value="{{ channel }}"{% if filters.channel == channel %} selected{% endif %}>{{ channel | capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>From (UTC)<input type="date" min="1970-01-01" name="from" value="{{ filters.from }}"></label>
+    <label>Through (UTC)<input type="date" min="1970-01-01" name="to" value="{{ filters.to }}"></label>
+    <button>Apply filters</button>
+    <a href="/account/orders">Clear filters</a>
+  </form>
+  {% else %}<h2>Active orders</h2>{% endif %}
+  <ul class="purchases">
+  {% for item in items %}
+    <li>
+      <strong><a href="/account/orders/{{ item.id }}">#{{ item.number }}</a></strong>
+      <time datetime="{{ item.date }}" title="Order date (UTC)">{{ item.date }}</time>
+      <span>{{ item.channel or "Unknown channel" }}</span>
+      <span class="lifecycle">{{ item.status }}</span>
+      <strong>{{ item.total | cad }} {{ item.currency }}</strong>
+    </li>
+  {% else %}
+    <li>{% if orders %}No matching purchases.{% else %}No active orders.{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% if next %}<a href="/account/orders?after={{ next }}" rel="next">Next page →</a>{% endif %}
+  {% if not orders %}<a href="/account/orders">View all orders →</a>{% endif %}
+  {% endif %}
+  {% if connections is not none %}
+  <h2 id="assistants">Connected assistants</h2>
+  <p>Local assistant (local_assistant) · {{ email }} · {% if company %}Company {{ company }}{% else %}Personal{% endif %}</p>
+  <p>Allow read-only access to purchases, receipts, pickup notes and shipment tracking for up to 15 minutes. This cannot change orders or make payments. Add a passkey below, then use it to confirm each connection.</p>
+  <button type="button" data-scope="orders.read" data-revision="{{ revision }}">Allow my orders here (orders.read)</button>
+  {% if reviewer %}<button type="button" data-scope="company.orders.read" data-revision="{{ revision }}">Allow all buyers’ orders for Company {{ company }} (company.orders.read)</button>{% endif %}
+  {% for grant in connections %}
+  <form action="/account/assistants/revoke" method="post">
+    <p>Local assistant · {% if grant.company %}Company {{ grant.company }}{% else %}Personal{% endif %} · {{ grant.scope }} · expires {{ grant.expires }} · inbox file assistant-{{ grant.id }}</p>
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <button name="grant" value="{{ grant.id }}">Disconnect assistant-{{ grant.id }}</button>
+  </form>
+  {% else %}<p>No active connections.</p>{% endfor %}
+  {% endif %}
+  <h2 id="profile" tabindex="-1">Profile</h2>
+  {% if '@' in email %}
+  <p>Verified email: {{ email }}</p>
+  {% else %}
+  <p>Passkey sign-in name: {{ email }}</p>
+  <p>Save this name and add a passkey before signing out. Your phone or email alone cannot reopen this account.</p>
+  {% endif %}
+  <button type="button" data-passkey="enroll">Add a passkey</button>
+  <form method="post" action="/account/logout"><button>Sign out</button></form>
+  {% else %}
+  <p>Use a fictional address like ali@example.test. Copy the code from the corresponding file in the demo inbox printed at startup. Codes expire in ten minutes.</p>
+  <form method="post" action="/account/email">
+    <label>Demo email or passkey sign-in name <input name="email" required placeholder="alias@example.test"></label>
+    <button name="action" value="register">Register</button>
+    <button name="action" value="login">Sign in by email</button>
+    <button type="button" data-passkey="login">Sign in with a passkey</button>
+    <button name="action" value="recover">Recover and sign out other devices</button>
+  </form>
+  {% if counter %}
+  <h2>Enrol after a counter sale</h2>
+  <p>Ask staff for independent approval. Use the fictional contact recorded at the counter, such as +12025550123. Both codes expire in ten minutes.</p>
+  <form method="post" action="/account/email">
+    <label>Counter phone or email <input name="email" required></label>
+    <button name="action" value="counter">Request SMS or email code</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/account/verify">
+    <label>Code from the local inbox <input name="code" autocomplete="one-time-code" required></label>
+    {% if counter %}
+    <label>Staff approval (counter enrollment only) <input name="proof" autocomplete="off"></label>
+    {% endif %}
+    <button>{% if counter %}Verify code{% else %}Verify email{% endif %}</button>
+  </form>
+  {% endif %}
+  <p role="status" id="passkey-status"></p>
+  <script defer src="/account/passkey.js"></script>
+</section>
+{% endblock %}

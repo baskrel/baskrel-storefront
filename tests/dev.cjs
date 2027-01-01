@@ -47,6 +47,8 @@ test("live edits recover from errors and preserve cart and inventory", { timeout
   }
   await addItem();
   await page.locator('a[href="/checkout"]').click();
+  const email = page.locator('input[name="email"]');
+  if (await email.count()) await email.fill("guest@example.org");
   await page.locator('form[action="/checkout"] button').click();
   await page.waitForURL(/\/orders\/\d+$/);
   await addItem();

@@ -12,9 +12,15 @@ Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on al
 
 ## Verify the preview
 
+PostgreSQL guest checkout requires a fictional email. In `account-shop`, tracking is optional. Use `ali@example.test` and keep the temporary `.guest` and `.verify` inbox files private. Never report their contents, private links or request bodies.
+
 Check exit codes. Wait for your own process to report its URL before making requests. If port 4317 is busy, leave the existing service alone. Do not query it.
 
+For the optional [passwordless account demo](README.md#try-passwordless-accounts), use `localhost` instead of `127.0.0.1` in every request below. `account-demo` and `account-shop` require the WebAuthn hostname and fictional addresses. Only `account-shop` uses the project catalogue and its own PostgreSQL cluster in `local/account-shop`. Do not use real identities or read out inbox codes. Skip the public stock MCP check in both account modes. Only for a requested private assistant check, follow [purchase history](mcp/README.md#check-purchase-history) with `account-shop --assistants`. Leave passkey approval to the user and never display or copy `assistant-*` file contents.
+
 Check `/products.json` for every shop. An empty store returns `[]` and the native checkout probe reports `no_stock`. Use the second request only for the sample. For a custom catalogue, choose a SKU from the live listing.
+
+For a requested `account-shop` history check, open a signed-in pickup purchase from **My account → Orders**. Check **Balance** and **Fulfilment** separately. The simulated checkout records acceptance, not payment or collection. Sign out and confirm the detail link returns 404. Keep `templates/purchase.html` in both embedded and live themes.
 
 ```sh
 curl --fail --silent --show-error http://127.0.0.1:4317/products.json

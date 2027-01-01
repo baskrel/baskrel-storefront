@@ -48,3 +48,12 @@ the registration through the same settings when finished.
 
 For the connector tests, stop your demo first. Run `node --test` in this
 directory. The tests start their own temporary stock service on port 4317.
+
+## Check purchase history
+
+This separate local connector requires [account-shop with assistants enabled](../README.md#connect-a-read-only-assistant), fictional data and fresh passkey consent. Use only your own preview on a trusted host. Wait for it to announce `http://localhost:4317/`. If the port is busy, stop here. Keep the temporary inbox and all results private. Never paste the bearer credential into chat, a command or MCP settings.
+
+1. Install dependencies in `mcp` with `npm ci --ignore-scripts --no-audit --no-fund` using Node.js 22 or later. With the user’s permission, configure a private stdio client to run `node` with two arguments: the absolute path to [history.mjs](history.mjs) and the absolute path to the selected `assistant-<id>` file in the temporary inbox. Pass the path, not its contents. Use a separate entry for each approved context.
+2. Ask “Where is my latest order?” Call `list_orders`, then `order_status` with the first result’s `id` if present. A zero count means no visible purchases here. Check pickup notes or parcel tracking; payment alone does not establish readiness. `order_detail` shows the receipt and timeline. Amounts are CAD cents.
+3. Use `search_orders` with `q` set to an order number or purchased product name, or an empty string for filters only. Optional `channel`, `status`, `from` and `to` match the browser filters. Dates include both endpoints in UTC. List and search return the newest 50 matches and the total. Narrow the search for older purchases.
+4. Disconnect in **My account**. Request tools again: discovery should return an empty list. Calls to cached tools also fail. Stop the connector and remove its entry before stopping the preview. A restart requires fresh consent and a new file.
