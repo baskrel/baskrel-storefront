@@ -189,8 +189,32 @@ async fn authenticated_buyer(
     use baskrel_orders_postgres::BuyerSession;
     request.extensions_mut().remove::<BuyerSession>();
     if let Some(id) = cookie(request.headers()) {
-        let store = state.lock().unwrap();
+        let mut store = state.lock().unwrap();
         if let Some(buyer) = store.browsers.get(&id).and_then(|s| s.buyer) {
+            if let Some(selected) = store.browsers[&id].company {
+                let choices = match accounts::choices(store.database.as_ref().unwrap(), buyer) {
+                    Ok(choices) => choices,
+                    Err(code) => return code.into_response(),
+                };
+                let live = choices
+                    .into_iter()
+                    .find(|c| c.id == selected.id && c.member == selected.member);
+                if live != Some(selected) {
+                    store.browsers.get_mut(&id).unwrap().select(live);
+                    if live.is_none() && request.uri().path().starts_with("/account/orders/") {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
+                    if live.is_none() || request.method() == "POST" {
+                        return Error::Stale.into_response();
+                    }
+                }
+                if live.is_some_and(|c| c.purchase.is_none())
+                    && !request.uri().path().starts_with("/account")
+                    && !request.uri().path().starts_with("/assets/")
+                {
+                    return Redirect::to("/account").into_response();
+                }
+            }
             request.extensions_mut().insert(BuyerSession {
                 store: store.database.as_ref().unwrap().core_store_id(),
                 account: buyer.account,
@@ -444,6 +468,7 @@ async fn confirm(
         ..
     } = &mut *store;
     let expected = *next_order;
+    let purchase = browsers[&id].cart.purchase;
     let buyer = buyer.map(|s| s.0);
     let lifetime = if form.tracking {
         Some(
@@ -488,7 +513,9 @@ async fn confirm(
                         Some(contact) => {
                             db.record_guest(expected, pickup, quote, contact, lifetime)
                         }
-                        None => db.record_for(expected, pickup, quote, buyer).map(|_| None),
+                        None => crate::database::run_sql(|| {
+                            db.accept(expected, pickup, quote, buyer, None, purchase)
+                        }),
                     }
                     .map_err(|_| Error::Storage)?;
                 }

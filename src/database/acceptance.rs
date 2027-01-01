@@ -19,13 +19,14 @@ impl Currency for Cad {
 }
 
 impl Database {
-    pub(super) async fn accept(
+    pub(crate) async fn accept(
         &self,
         number: u64,
         pickup: &str,
         quote: &Quote,
         buyer: Option<baskrel_orders_postgres::BuyerSession>,
         guest: Option<(baskrel_values::ContactDetails, Option<Lifetime>)>,
+        company: Option<baskrel_companies::Purchase>,
     ) -> Result<Option<Delivery>, String> {
         let id = i64::try_from(number).map_err(|_| "Invalid order number")?;
         let mut lines = Vec::new();
@@ -75,8 +76,34 @@ impl Database {
         let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
         let created = match buyer {
             Some(session) => {
+                if let Some(reviewed) = company {
+                    let account = baskrel_customer_accounts_postgres::verify_session_revision(
+                        &mut tx,
+                        session.store,
+                        session.account,
+                        session.revision,
+                    )
+                    .await
+                    .map_err(|_| "Account changed")?;
+                    let baskrel_companies::Choice::Company(id) = reviewed.scope().choice else {
+                        return Err("Select a company".into());
+                    };
+                    let current = baskrel_companies_postgres::current_purchase(
+                        &mut tx,
+                        baskrel_companies::Buyer {
+                            store: session.store,
+                            person: account.customer_id,
+                        },
+                        id,
+                    )
+                    .await
+                    .map_err(|_| "Company unavailable")?;
+                    if !self.companies || current != reviewed {
+                        return Err("Company terms changed".into());
+                    }
+                }
                 baskrel_orders_postgres::accept_for_buyer(
-                    &mut tx, id, &meta, &order, &choices, &labels, session, None,
+                    &mut tx, id, &meta, &order, &choices, &labels, session, company,
                 )
                 .await
             }

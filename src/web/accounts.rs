@@ -1,7 +1,9 @@
 //! Local identity provider for disposable and PostgreSQL previews.
 use super::*;
 use tokio::time::{Duration, Instant};
+mod companies;
 mod history;
+pub(crate) use companies::{Selection, choices};
 mod passkeys;
 mod persistent;
 mod purchase;
@@ -117,6 +119,7 @@ impl Accounts {
 pub(super) fn routes() -> Router<Shared> {
     Router::new()
         .route("/account", get(history::overview))
+        .route("/account/context", post(companies::switch))
         .route("/account/orders", get(history::orders))
         .route("/account/orders/{id}", get(purchase::show))
         .merge(passkeys::routes())

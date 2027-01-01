@@ -467,6 +467,17 @@ async fn personal_history_survives_restart_in_both_themes() {
         let action = if live { "login" } else { "register" };
         let ali = login(&app, &rx, action).await;
         let sam = login_as(&app, &rx, action, "sam").await;
+        assert_eq!(
+            visit(
+                &app,
+                "/account/context",
+                &ali,
+                Some(&format!("company=1&revision={}", uuid::Uuid::new_v4()))
+            )
+            .await
+            .status(),
+            404
+        );
         if !live {
             purchase(&app, &ali, "mug").await;
             purchase(&app, &sam, "pack").await;
@@ -752,6 +763,266 @@ async fn purchase_timeline_separates_recorded_dispatch_changes_and_balance() {
         assert!(page.contains(text), "{text}");
     }
     assert!(!page.contains("TRACK123"));
+}
+
+#[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
+async fn company_switch_partitions_history_prices_and_stale_tabs() {
+    use baskrel_companies::{Agreement, Period, Permission, Standing};
+    use baskrel_companies_postgres as companies;
+    use sqlx::Connection;
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let mut db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    db.enable_companies().unwrap();
+    let store = db.core_store_id();
+    let mut conn = db.connect().await.unwrap();
+    let (send, inbox) = mpsc::channel();
+    let app = web::account_shop(
+        baskrel_storefront::catalogue::import(csv).unwrap(),
+        "Shop",
+        false,
+        db,
+        1001,
+        move |_, code| send.send(code).unwrap(),
+    )
+    .unwrap();
+    let ali = login(&app, &inbox, "register").await;
+    let mut tx = conn.begin().await.unwrap();
+    let customer =
+        baskrel_customer_accounts_postgres::list_accounts(&mut tx, store, None, None, None, 2)
+            .await
+            .unwrap()[0]
+            .customer_id;
+    let validity = Period {
+        from_ms: 1,
+        until_ms: None,
+    };
+    for id in [1, 2] {
+        companies::upsert_company(
+            &mut tx,
+            store,
+            companies::CompanyInput {
+                company_id: id,
+                standing: Standing::Active,
+                terms: Some(Agreement {
+                    id,
+                    revision: 1,
+                    validity,
+                }),
+            },
+            None,
+            7,
+            1,
+        )
+        .await
+        .unwrap();
+        companies::bootstrap_initial_manager(
+            &mut tx,
+            store,
+            companies::BootstrapManagerInput {
+                company_id: id,
+                membership_id: id + 10,
+                buyer_person: customer,
+                validity,
+                permissions: vec![Permission::Buy, Permission::ManageMembers],
+            },
+            7,
+            id,
+            1,
+        )
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let switch = async |company: u64| {
+        let page = html(visit(&app, "/account", &ali, None).await).await;
+        let form = format!("company={company}&revision={}", revision(&page));
+        assert_eq!(
+            visit(&app, "/account/context", &ali, Some(&form))
+                .await
+                .status(),
+            303
+        );
+    };
+    purchase(&app, &ali, "mug").await;
+    let page = html(visit(&app, "/", &ali, None).await).await;
+    let add = format!("sku=pack&quantity=1&revision={}", revision(&page));
+    visit(&app, "/cart/add", &ali, Some(&add)).await;
+    let checkout = html(visit(&app, "/checkout", &ali, None).await).await;
+    let stale = format!("revision={}&pickup=morning", revision(&checkout));
+    switch(1).await;
+    assert_eq!(
+        visit(&app, "/checkout", &ali, Some(&stale)).await.status(),
+        409
+    );
+    assert!(
+        !html(visit(&app, "/cart", &ali, None).await)
+            .await
+            .contains("Daypack")
+    );
+    purchase(&app, &ali, "cap").await;
+    switch(2).await;
+    purchase(&app, &ali, "cap").await;
+    let sam = login_as(&app, &inbox, "register", "sam").await;
+    let mut tx = conn.begin().await.unwrap();
+    let colleague =
+        baskrel_customer_accounts_postgres::list_accounts(&mut tx, store, None, None, None, 2)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|a| a.customer_id != customer)
+            .unwrap()
+            .customer_id;
+    tx.commit().await.unwrap();
+    struct Approval(u64);
+    impl baskrel_companies::HumanVerifier for Approval {
+        fn consume(&mut self, _: &baskrel_companies::Challenge<'_>) -> Option<u64> {
+            Some(self.0)
+        }
+    }
+    let join = async |conn: &mut sqlx::PgConnection, request_id: u64, at: i64| {
+        let mut tx = conn.begin().await.unwrap();
+        companies::create_request(
+            &mut tx,
+            store,
+            companies::CreateRequestInput {
+                request_id,
+                company_id: 1,
+                buyer_person: colleague,
+                channel: baskrel_companies::Channel::PrivateInvite,
+                validity: Period {
+                    from_ms: at,
+                    until_ms: None,
+                },
+                expires_ms: 99,
+                permissions: vec![Permission::Buy],
+            },
+            customer,
+            at,
+        )
+        .await
+        .unwrap();
+        companies::approve_request(
+            &mut tx,
+            store,
+            request_id,
+            1,
+            1,
+            customer,
+            &mut Approval(request_id + 100),
+            at,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let sam_switch = async || {
+        let page = html(visit(&app, "/account", &sam, None).await).await;
+        let form = format!("company=1&revision={}", revision(&page));
+        assert_eq!(
+            visit(&app, "/account/context", &sam, Some(&form))
+                .await
+                .status(),
+            303
+        );
+    };
+    join(&mut conn, 21, 2).await;
+    sam_switch().await;
+    purchase(&app, &sam, "cap").await;
+    let history = html(visit(&app, "/account/orders", &sam, None).await).await;
+    assert!(history.contains("#1004") && !history.contains("#1002"));
+    let mut tx = conn.begin().await.unwrap();
+    companies::revoke_membership(&mut tx, store, 21, 1, customer, 3)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    join(&mut conn, 22, 4).await;
+    assert_eq!(
+        visit(&app, "/account/orders", &sam, None).await.status(),
+        409
+    );
+    sam_switch().await;
+    assert!(
+        !html(visit(&app, "/account/orders", &sam, None).await)
+            .await
+            .contains("#1004")
+    );
+    for (company, number, total) in [(0, 1001, "18.00"), (1, 1002, "23.40"), (2, 1003, "20.80")] {
+        switch(company).await;
+        let page = html(visit(&app, "/account/orders", &ali, None).await).await;
+        for id in 1001..=1004 {
+            assert_eq!(page.contains(&format!("#{id}")), id == number);
+            let r = visit(&app, &format!("/account/orders/{id}"), &ali, None).await;
+            if id == number {
+                assert_eq!(r.status(), 200);
+                assert!(html(r).await.contains(total));
+            } else {
+                assert_eq!(r.status(), 404);
+                assert_eq!(html(r).await, "");
+            }
+        }
+        assert!(page.contains(total));
+        if company == 0 {
+            assert!(
+                html(visit(&app, "/cart", &ali, None).await)
+                    .await
+                    .contains("Daypack")
+            );
+        }
+    }
+    let page = html(visit(&app, "/", &ali, None).await).await;
+    let add = format!("sku=cap&quantity=1&revision={}", revision(&page));
+    visit(&app, "/cart/add", &ali, Some(&add)).await;
+    let page = html(visit(&app, "/checkout", &ali, None).await).await;
+    let stale = format!("revision={}&pickup=morning", revision(&page));
+    let mut tx = conn.begin().await.unwrap();
+    companies::upsert_company(
+        &mut tx,
+        store,
+        companies::CompanyInput {
+            company_id: 2,
+            standing: Standing::Active,
+            terms: None,
+        },
+        Some(1),
+        7,
+        2,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        visit(&app, "/checkout", &ali, Some(&stale)).await.status(),
+        409
+    );
+    assert!(
+        html(visit(&app, "/account/orders", &ali, None).await)
+            .await
+            .contains("#1003")
+    );
+    let mut tx = conn.begin().await.unwrap();
+    assert_eq!(
+        visit(&app, "/account/orders/1003", &ali, None)
+            .await
+            .status(),
+        200
+    );
+    companies::revoke_membership(&mut tx, store, 12, 1, 7, 3)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        visit(&app, "/account/orders/1003", &ali, None)
+            .await
+            .status(),
+        404
+    );
+    assert!(
+        !html(visit(&app, "/account/orders", &ali, None).await)
+            .await
+            .contains("#1003")
+    );
 }
 
 async fn signed_in(app: &Router, id: &str) -> bool {

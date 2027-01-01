@@ -36,7 +36,8 @@ struct Listing<'a> {
 }
 
 fn listing<'a>(product: &'a Product, session: &Session) -> Listing<'a> {
-    let stock = product.stock();
+    let mut stock = product.stock();
+    stock.unit_price_cents = session.cart.price(stock.unit_price_cents);
     Listing {
         remaining: stock
             .online
@@ -111,7 +112,7 @@ pub fn render(
     session: &Session,
 ) -> Result<(StatusCode, String), Error> {
     let cart = shop.quote(&session.cart)?;
-    let shared = context! { cart, revision => session.revision, shop_name => &views.name, accounts => views.accounts, signed_in => session.buyer.is_some() };
+    let shared = context! { cart, company=>session.company.map(|c|c.id),history_only=>session.company.is_some_and(|c|c.purchase.is_none()), revision => session.revision, shop_name => &views.name, accounts => views.accounts, signed_in => session.buyer.is_some() };
     let (name, data) = match page {
         Page::Account(account) => ("account.html", context! {..account,..shared}),
         Page::Purchase(data) => ("purchase.html", context! {..data,..shared}),

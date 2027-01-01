@@ -21,6 +21,7 @@ pub(super) async fn show(
         account: buyer.account,
         revision: buyer.revision,
     };
+    let session = store.browsers[&id].context(session);
     let detail = run_sql(|| async {
         let mut conn = db.connect().await.map_err(|e| e.to_string())?;
         let mut tx = conn.begin().await.map_err(|e| e.to_string())?;

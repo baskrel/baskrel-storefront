@@ -63,6 +63,7 @@ src/session.rs
 src/shop.rs
 src/web.rs
 src/web/accounts.rs
+src/web/accounts/companies.rs
 src/web/accounts/history.rs
 src/web/accounts/passkey.js
 src/web/accounts/passkeys.rs

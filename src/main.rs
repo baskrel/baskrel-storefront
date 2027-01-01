@@ -148,14 +148,19 @@ async fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [op, rest @ ..] if op == "account-demo" || op == "account-shop" => {
+            let companies =
+                op == "account-shop" && rest.first().is_some_and(|arg| arg == "--companies");
+            let rest = if companies { &rest[1..] } else { rest };
             let live = match rest {
                 [] => false,
                 [flag] if flag == "--live" => true,
                 _ => {
-                    return Err(format!(
-                        "Usage: baskrel-storefront {} [--live]",
-                        op.to_string_lossy()
-                    ));
+                    let mode = if op == "account-shop" {
+                        "account-shop [--companies]"
+                    } else {
+                        "account-demo"
+                    };
+                    return Err(format!("Usage: baskrel-storefront {mode} [--live]"));
                 }
             };
             if in_container() {
@@ -189,7 +194,10 @@ async fn run() -> Result<(), String> {
                 } else {
                     catalogue::import(&input)?
                 };
-                let db = Database::open(Path::new("local/account-shop"), &input)?;
+                let mut db = Database::open(Path::new("local/account-shop"), &input)?;
+                if companies {
+                    db.enable_companies()?;
+                }
                 let next = db.restore(&mut products)?;
                 (
                     web::account_shop(products, &project.name, live, db, next, deliver)?
