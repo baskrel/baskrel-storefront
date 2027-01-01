@@ -1,5 +1,5 @@
 use axum::{Router, body::Body, http::Request};
-use baskrel_grouped_picker::{Choice, Host, Product, router};
+use baskrel_grouped_picker::{Choice, Group, Host, Product, router};
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -10,10 +10,24 @@ impl Host for FakeHost {
         (id == "box").then(|| Product {
             name: "Gift box".into(),
             price: "$12.34".into(),
-            choices: vec![Choice {
-                label: "<script>alert('choice')</script>".into(),
+            groups: vec![Group {
+                id: "gift".into(),
+                label: "Gift".into(),
+                choices: vec![Choice {
+                    id: "choice".into(),
+                    label: "<script>alert('choice')</script>".into(),
+                    max: 1,
+                    groups: vec![],
+                }],
             }],
         })
+    }
+    fn quote(
+        &self,
+        _id: &str,
+        _selections: &[baskrel_grouped_picker::Selection],
+    ) -> Result<Product, String> {
+        Err("Not configured".into())
     }
 }
 
