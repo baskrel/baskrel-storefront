@@ -91,6 +91,13 @@ struct Email {
     action: String,
 }
 
+pub(super) fn fictional(email: &str) -> bool {
+    email.strip_suffix("@example.test").is_some_and(|name| {
+        (1..=64).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 async fn email(
     State(state): State<Shared>,
     headers: HeaderMap,
@@ -103,10 +110,7 @@ async fn email(
     }
     let accounts = store.accounts.as_mut().unwrap();
     let email = form.email.to_ascii_lowercase();
-    if !email.strip_suffix("@example.test").is_some_and(|name| {
-        (1..=64).contains(&name.len())
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    }) {
+    if !fictional(&email) {
         return Err(StatusCode::BAD_REQUEST);
     }
     accounts.refresh(&email)?;

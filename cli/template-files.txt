@@ -66,6 +66,7 @@ src/web/accounts.rs
 src/web/accounts/passkey.js
 src/web/accounts/passkeys.rs
 src/web/accounts/persistent.rs
+src/web/guest.rs
 src/woocommerce.rs
 templates/account.html
 templates/base.html

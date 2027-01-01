@@ -250,7 +250,18 @@ impl Database {
         order: &Quote,
         buyer: Option<baskrel_orders_postgres::BuyerSession>,
     ) -> Result<(), String> {
-        run_sql(|| self.accept(number, pickup, order, buyer))
+        run_sql(|| self.accept(number, pickup, order, buyer, None)).map(|_| ())
+    }
+
+    pub(crate) fn record_guest(
+        &self,
+        number: u64,
+        pickup: &str,
+        order: &Quote,
+        contact: baskrel_values::ContactDetails,
+        lifetime: Option<baskrel_orders_postgres::guest::Lifetime>,
+    ) -> Result<Option<baskrel_orders_postgres::guest::Delivery>, String> {
+        run_sql(|| self.accept(number, pickup, order, None, Some((contact, lifetime))))
     }
 
     pub fn restore(&self, products: &mut [Product]) -> Result<u64, String> {

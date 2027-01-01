@@ -2,6 +2,7 @@
 use crate::shop::{Cart, Error, Quote, Shop};
 use baskrel_orders_postgres::BuyerSession;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use uuid::Uuid;
 
@@ -49,6 +50,10 @@ pub enum Pickup {
 pub struct Confirmation {
     pub revision: Uuid,
     pub pickup: Pickup,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub tracking: bool,
 }
 
 #[derive(Serialize)]
@@ -59,6 +64,8 @@ pub struct Receipt {
     revision: Uuid,
     #[serde(skip)]
     buyer: Option<BuyerSession>,
+    #[serde(skip)]
+    guest_request: ([u8; 32], bool),
 }
 
 impl Receipt {
@@ -89,9 +96,14 @@ impl Session {
         buyer: Option<BuyerSession>,
         save: impl FnOnce(&Quote) -> Result<(), Error>,
     ) -> Result<u64, Error> {
+        let guest_request = (
+            Sha256::digest(form.email.trim().to_ascii_lowercase()).into(),
+            form.tracking,
+        );
         if let Some(last) = &self.receipt
             && form.revision == last.revision
             && form.pickup == last.pickup
+            && last.guest_request == guest_request
             && last.matches(buyer)
         {
             return Ok(last.number);
@@ -103,6 +115,7 @@ impl Session {
         let number = *next;
         self.receipt = Some(Receipt {
             buyer,
+            guest_request,
             number,
             quote,
             pickup: form.pickup,

@@ -2,6 +2,7 @@ use super::Database;
 use crate::shop::Quote;
 use baskrel_cart::{Kind, Line, Promotion};
 use baskrel_orders::{Order, Stamp};
+use baskrel_orders_postgres::guest::{Delivery, Guest, Lifetime};
 use baskrel_orders_postgres::{Currency, LineChoices, OrderMeta, PurchaseLabel};
 use baskrel_tax::{RoundAt, Treatment};
 use baskrel_values::{Money, Quantity};
@@ -24,7 +25,8 @@ impl Database {
         pickup: &str,
         quote: &Quote,
         buyer: Option<baskrel_orders_postgres::BuyerSession>,
-    ) -> Result<(), String> {
+        guest: Option<(baskrel_values::ContactDetails, Option<Lifetime>)>,
+    ) -> Result<Option<Delivery>, String> {
         let id = i64::try_from(number).map_err(|_| "Invalid order number")?;
         let mut lines = Vec::new();
         let mut choices = LineChoices::new();
@@ -89,6 +91,36 @@ impl Database {
         if !created {
             return Err("Order number already used".into());
         }
+        let mut delivery = None;
+        if let Some((contact, lifetime)) = guest {
+            let snapshot = baskrel_orders_postgres::OrderContact {
+                contact,
+                billing: None,
+                shipping: None,
+            };
+            baskrel_orders_postgres::save_order_contact(
+                &mut tx,
+                id,
+                1,
+                &snapshot,
+                stamp.actor,
+                stamp.at_ms,
+            )
+            .await
+            .map_err(|_| "Guest contact could not be saved")?;
+            if let Some(lifetime) = lifetime {
+                delivery = Guest {
+                    store: meta.store_id,
+                    id,
+                }
+                .issue(&mut tx, lifetime, || stamp.at_ms)
+                .await
+                .map_err(|_| "Tracking unavailable")?;
+                if delivery.is_none() {
+                    return Err("Tracking unavailable".into());
+                }
+            }
+        }
         // The journal remains the sole stock projection, including legacy rows.
         sqlx::query(
             "INSERT INTO pickup_orders (store_id,catalogue,number,pickup,receipt)
@@ -102,6 +134,7 @@ impl Database {
         .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
-        tx.commit().await.map_err(|e| e.to_string())
+        tx.commit().await.map_err(|e| e.to_string())?;
+        Ok(delivery)
     }
 }

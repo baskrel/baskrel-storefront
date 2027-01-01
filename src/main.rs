@@ -174,7 +174,8 @@ async fn run() -> Result<(), String> {
                 None
             };
             let listener = bind().await?;
-            let inbox = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let inbox = std::sync::Arc::new(tempfile::tempdir().map_err(|e| e.to_string())?);
+            let tracking = web::GuestDelivery::inbox(inbox.clone());
             println!("Demo inbox: {}", inbox.path().display());
             let deliver = move |email: &str, code: uuid::Uuid| {
                 if fs::write(inbox.path().join(email), code.to_string()).is_err() {
@@ -191,7 +192,8 @@ async fn run() -> Result<(), String> {
                 let db = Database::open(Path::new("local/account-shop"), &input)?;
                 let next = db.restore(&mut products)?;
                 (
-                    web::account_shop(products, &project.name, live, db, next, deliver)?,
+                    web::account_shop(products, &project.name, live, db, next, deliver)?
+                        .layer(axum::Extension(tracking)),
                     "PostgreSQL account shop",
                 )
             } else {

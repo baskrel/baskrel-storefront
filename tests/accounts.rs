@@ -404,6 +404,76 @@ async fn persistent_login_survives_restart_but_browser_sessions_do_not() {
 
 #[tokio::test]
 #[ignore = "uses a disposable PostgreSQL cluster"]
+async fn the_original_guest_email_can_register_without_claiming_a_tracked_order() {
+    use baskrel_customer_accounts_postgres::list_accounts;
+    use baskrel_orders_postgres::{BuyerSession, PurchaseRef, buyer_order};
+    use sqlx::Connection;
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    let store = db.core_store_id();
+    let mut conn = db.connect().await.unwrap();
+    let (tx, rx) = mpsc::channel();
+    let inbox = std::sync::Arc::new(tempfile::tempdir().unwrap());
+    let app = web::account_shop(
+        baskrel_storefront::catalogue::import(csv).unwrap(),
+        "Local",
+        true,
+        db,
+        1001,
+        move |_, code| tx.send(code).unwrap(),
+    )
+    .unwrap()
+    .layer(axum::Extension(web::GuestDelivery::inbox(inbox.clone())));
+    let page = visit(&app, "/", "", None).await;
+    let guest = cookie(&page).to_owned();
+    let add = format!(
+        "sku=mug&quantity=1&revision={}",
+        revision(&html(page).await)
+    );
+    visit(&app, "/cart/add", &guest, Some(&add)).await;
+    let checkout = html(visit(&app, "/checkout", &guest, None).await).await;
+    assert!(checkout.contains("name=\"tracking\""));
+    let confirm = format!(
+        "revision={}&pickup=morning&email=ali%40example.test&tracking=true",
+        revision(&checkout)
+    );
+    assert_eq!(
+        visit(&app, "/checkout", &guest, Some(&confirm))
+            .await
+            .status(),
+        303
+    );
+    let message = std::fs::read_to_string(inbox.path().join("ali@example.test.guest")).unwrap();
+    assert!(message.starts_with("http://localhost:4317/guest/1001#"));
+    assert!(
+        html(visit(&app, "/orders/1001", &guest, None).await)
+            .await
+            .contains("Register")
+    );
+    let user = login(&app, &rx, "register").await;
+    assert_eq!(visit(&app, "/orders/1001", &user, None).await.status(), 404);
+    let mut tx = conn.begin().await.unwrap();
+    let account = list_accounts(&mut tx, store, None, None, None, 2)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    let buyer = BuyerSession {
+        store,
+        account: account.account_id,
+        revision: 1,
+    };
+    assert!(
+        buyer_order(&mut tx, buyer, PurchaseRef::Id(1001))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
 async fn core_accepts_the_session_buyer_and_blocks_stale_devices() {
     use baskrel_customer_accounts_postgres::{block_account, list_accounts};
     use baskrel_orders_postgres::{BuyerSession, PurchaseRef, buyer_order};
