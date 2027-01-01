@@ -41,6 +41,7 @@ custom/grouped-picker/src/lib.rs
 custom/grouped-picker/tests/nested.rs
 custom/grouped-picker/tests/product.rs
 custom/grouped-picker/tests/quote.rs
+custom/grouped-picker/tests/session.rs
 compose.yaml
 docs/storefront.png
 fixtures/LICENSE-WooCommerce.txt

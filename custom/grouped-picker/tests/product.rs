@@ -1,12 +1,12 @@
-use axum::{Router, body::Body, http::Request};
-use baskrel_grouped_picker::{Choice, Group, Host, Product, router};
+use axum::{Extension, Router, body::Body, http::Request};
+use baskrel_grouped_picker::{Choice, Group, Host, Product, SessionContext, router};
 use std::sync::Arc;
 use tower::ServiceExt;
 
 struct FakeHost;
 
 impl Host for FakeHost {
-    fn product(&self, id: &str) -> Option<Product> {
+    fn product(&self, _session: &SessionContext, id: &str) -> Option<Product> {
         (id == "box").then(|| Product {
             name: "Gift box".into(),
             price: "$12.34".into(),
@@ -24,6 +24,7 @@ impl Host for FakeHost {
     }
     fn quote(
         &self,
+        _session: &SessionContext,
         _id: &str,
         _selections: &[baskrel_grouped_picker::Selection],
     ) -> Result<Product, String> {
@@ -33,7 +34,9 @@ impl Host for FakeHost {
 
 #[tokio::test]
 async fn product_route_escapes_choices_and_shows_host_price() {
-    let app = Router::new().nest("/picker", router(Arc::new(FakeHost)));
+    let app = Router::new()
+        .nest("/picker", router(Arc::new(FakeHost)))
+        .layer(Extension(SessionContext("test".into())));
     let response = app
         .oneshot(
             Request::builder()

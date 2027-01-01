@@ -1,7 +1,7 @@
 //! Opt-in grouped product picker.
 
 use axum::{
-    Form, Router,
+    Extension, Form, Router,
     extract::{OriginalUri, Path, State},
     http::StatusCode,
     response::{Html, IntoResponse, Response},
@@ -38,11 +38,21 @@ pub struct Selection {
     pub quantity: u32,
 }
 
+/// A trusted session identifier inserted by the host's authentication middleware.
+/// Never construct this directly from an unverified request value.
+#[derive(Clone)]
+pub struct SessionContext(pub String);
+
 /// The application remains responsible for all commerce decisions.
 pub trait Host: Send + Sync + 'static {
-    fn product(&self, id: &str) -> Option<Product>;
+    fn product(&self, session: &SessionContext, id: &str) -> Option<Product>;
     /// Validate all paths, quantities, availability and pricing on the server.
-    fn quote(&self, id: &str, selections: &[Selection]) -> Result<Product, String>;
+    fn quote(
+        &self,
+        session: &SessionContext,
+        id: &str,
+        selections: &[Selection],
+    ) -> Result<Product, String>;
 }
 
 /// Construct an opt-in router. Mount it under an application-owned path.
@@ -57,8 +67,10 @@ async fn product(
     State(host): State<Arc<dyn Host>>,
     Path(id): Path<String>,
     OriginalUri(uri): OriginalUri,
+    session: Option<Extension<SessionContext>>,
 ) -> Result<Html<String>, StatusCode> {
-    let product = host.product(&id).ok_or(StatusCode::NOT_FOUND)?;
+    let Extension(session) = session.ok_or(StatusCode::UNAUTHORIZED)?;
+    let product = host.product(&session, &id).ok_or(StatusCode::NOT_FOUND)?;
     let segment = uri
         .path()
         .rsplit('/')
@@ -75,8 +87,10 @@ async fn product(
 async fn quote(
     State(host): State<Arc<dyn Host>>,
     Path(id): Path<String>,
+    session: Option<Extension<SessionContext>>,
     Form(fields): Form<BTreeMap<String, String>>,
 ) -> Result<Response, StatusCode> {
+    let Extension(session) = session.ok_or(StatusCode::UNAUTHORIZED)?;
     let mut selections = Vec::new();
     for (key, value) in fields {
         let Some(encoded) = key.strip_prefix("q.") else {
@@ -88,10 +102,10 @@ async fn quote(
             selections.push(Selection { path, quantity });
         }
     }
-    match host.quote(&id, &selections) {
+    match host.quote(&session, &id, &selections) {
         Ok(product) => Ok(Html(render(&product, &selections, "quote", None)).into_response()),
         Err(error) => {
-            let product = host.product(&id).ok_or(StatusCode::NOT_FOUND)?;
+            let product = host.product(&session, &id).ok_or(StatusCode::NOT_FOUND)?;
             Ok((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Html(render(&product, &selections, "quote", Some(&error))),

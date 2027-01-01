@@ -1,12 +1,12 @@
-use axum::{Router, body::Body, http::Request};
-use baskrel_grouped_picker::{Choice, Group, Host, Product, router};
+use axum::{Extension, Router, body::Body, http::Request};
+use baskrel_grouped_picker::{Choice, Group, Host, Product, SessionContext, router};
 use std::sync::Arc;
 use tower::ServiceExt;
 
 struct NestedHost;
 
 impl Host for NestedHost {
-    fn product(&self, id: &str) -> Option<Product> {
+    fn product(&self, _session: &SessionContext, id: &str) -> Option<Product> {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: "$15.00".into(),
@@ -33,6 +33,7 @@ impl Host for NestedHost {
     }
     fn quote(
         &self,
+        _session: &SessionContext,
         _id: &str,
         _selections: &[baskrel_grouped_picker::Selection],
     ) -> Result<Product, String> {
@@ -42,7 +43,9 @@ impl Host for NestedHost {
 
 #[tokio::test]
 async fn nested_choices_have_labelled_quantity_controls() {
-    let app = Router::new().nest("/picker", router(Arc::new(NestedHost)));
+    let app = Router::new()
+        .nest("/picker", router(Arc::new(NestedHost)))
+        .layer(Extension(SessionContext("test".into())));
     let response = app
         .oneshot(
             Request::builder()

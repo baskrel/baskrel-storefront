@@ -1,16 +1,16 @@
 use axum::{
-    Router,
+    Extension, Router,
     body::Body,
     http::{Request, header},
 };
-use baskrel_grouped_picker::{Choice, Group, Host, Product, Selection, router};
+use baskrel_grouped_picker::{Choice, Group, Host, Product, Selection, SessionContext, router};
 use std::sync::Arc;
 use tower::ServiceExt;
 
 struct QuoteHost;
 
 impl Host for QuoteHost {
-    fn product(&self, id: &str) -> Option<Product> {
+    fn product(&self, _session: &SessionContext, id: &str) -> Option<Product> {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: "$10.00".into(),
@@ -36,12 +36,17 @@ impl Host for QuoteHost {
         })
     }
 
-    fn quote(&self, id: &str, selections: &[Selection]) -> Result<Product, String> {
+    fn quote(
+        &self,
+        session: &SessionContext,
+        id: &str,
+        selections: &[Selection],
+    ) -> Result<Product, String> {
         assert_eq!(id, "box");
         assert_eq!(selections.len(), 1);
         assert_eq!(selections[0].path, ["fruit", "apple", "finish", "spice"]);
         assert_eq!(selections[0].quantity, 1);
-        let mut product = self.product(id).unwrap();
+        let mut product = self.product(session, id).unwrap();
         product.price = "$12.75".into();
         Ok(product)
     }
@@ -49,7 +54,9 @@ impl Host for QuoteHost {
 
 #[tokio::test]
 async fn re_quote_uses_nested_path_and_server_price_not_posted_amount() {
-    let app = Router::new().nest("/picker", router(Arc::new(QuoteHost)));
+    let app = Router::new()
+        .nest("/picker", router(Arc::new(QuoteHost)))
+        .layer(Extension(SessionContext("test".into())));
     let response = app
         .oneshot(
             Request::builder()
@@ -75,18 +82,25 @@ async fn re_quote_uses_nested_path_and_server_price_not_posted_amount() {
 struct RejectHost;
 
 impl Host for RejectHost {
-    fn product(&self, id: &str) -> Option<Product> {
-        QuoteHost.product(id)
+    fn product(&self, session: &SessionContext, id: &str) -> Option<Product> {
+        QuoteHost.product(session, id)
     }
 
-    fn quote(&self, _id: &str, _selections: &[Selection]) -> Result<Product, String> {
+    fn quote(
+        &self,
+        _session: &SessionContext,
+        _id: &str,
+        _selections: &[Selection],
+    ) -> Result<Product, String> {
         Err("Unavailable <now>".into())
     }
 }
 
 #[tokio::test]
 async fn rejected_quote_returns_an_escaped_error_and_retryable_form() {
-    let app = Router::new().nest("/picker", router(Arc::new(RejectHost)));
+    let app = Router::new()
+        .nest("/picker", router(Arc::new(RejectHost)))
+        .layer(Extension(SessionContext("test".into())));
     let response = app
         .oneshot(
             Request::builder()
