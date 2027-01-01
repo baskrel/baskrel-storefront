@@ -14,7 +14,7 @@ impl Host for NestedHost {
             groups: vec![Group {
                 id: "fruit".into(),
                 label: "Choose fruit".into(),
-                progress: String::new(),
+                progress: "Required: 0 of 1 selected".into(),
                 choices: vec![Choice {
                     id: "apple".into(),
                     label: "Apple".into(),
@@ -23,7 +23,7 @@ impl Host for NestedHost {
                     groups: vec![Group {
                         id: "finish".into(),
                         label: "Choose a finish".into(),
-                        progress: String::new(),
+                        progress: "Optional: 0 of 1 selected".into(),
                         choices: vec![Choice {
                             id: "spice".into(),
                             label: "Spice".into(),
@@ -68,6 +68,8 @@ async fn nested_choices_have_labelled_quantity_controls() {
     let html = std::str::from_utf8(&body).unwrap();
     assert!(html.contains("Choose fruit"), "{html}");
     assert!(html.contains("Choose a finish"), "{html}");
+    assert!(html.contains("Required: 0 of 1 selected"), "{html}");
+    assert!(html.contains("Optional: 0 of 1 selected"), "{html}");
     assert!(html.contains("Apple"), "{html}");
     assert!(html.contains("Spice"), "{html}");
     assert_eq!(html.matches("type=\"number\"").count(), 2, "{html}");
