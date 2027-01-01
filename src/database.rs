@@ -2,6 +2,7 @@
 //! Avoid connecting to the developer's other PostgreSQL instances.
 use crate::{catalogue::Product, shop::Quote};
 use sha2::{Digest, Sha256};
+use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
 use std::{
     env, fs,
     io::Write,
@@ -9,6 +10,27 @@ use std::{
     process::{Command, Stdio},
 };
 use tempfile::TempDir;
+
+mod acceptance;
+
+// The synchronous checkout callback must finish before the in-memory cart
+// changes. Run SQLx outside the caller's (possibly current-thread) runtime.
+fn run_sql<F: Future<Output = Result<(), String>>>(
+    task: impl FnOnce() -> F + Send,
+) -> Result<(), String> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| e.to_string())?
+                    .block_on(task())
+            })
+            .join()
+            .map_err(|_| "Database worker failed")?
+    })
+}
 
 pub struct Database {
     bin: PathBuf,
@@ -130,7 +152,32 @@ impl Database {
             .trim()
             .parse()
             .map_err(|_| "Invalid store identity")?;
+        run_sql(|| async {
+            let mut conn = db.connect().await.map_err(|e| e.to_string())?;
+            baskrel_customer_accounts_postgres::migrate(&mut conn)
+                .await
+                .map_err(|e| e.to_string())?;
+            baskrel_orders_postgres::migrate(&mut conn)
+                .await
+                .map_err(|e| e.to_string())
+        })?;
         Ok(db)
+    }
+
+    pub async fn connect(&self) -> Result<PgConnection, sqlx::Error> {
+        PgConnection::connect_with(
+            &PgConnectOptions::new_without_pgpass()
+                .socket(self.socket.path())
+                .port(5432)
+                .username("baskrel")
+                .database("postgres"),
+        )
+        .await
+    }
+
+    /// Core keys are positive signed bigints. Each private cluster has one shop.
+    pub fn core_store_id(&self) -> u64 {
+        ((self.store_id.as_u128() as u64) & i64::MAX as u64).max(1)
     }
 
     pub fn store_id(&self) -> uuid::Uuid {
@@ -192,18 +239,18 @@ impl Database {
     }
 
     pub fn record(&self, number: u64, pickup: &str, order: &Quote) -> Result<(), String> {
-        let receipt = serde_json::to_string(order).map_err(|e| e.to_string())?;
-        self.query(
-            "INSERT INTO pickup_orders (store_id,catalogue,number,pickup,receipt)
-             VALUES (:'store', :'catalogue', :'number', :'pickup', :'receipt');",
-            &[
-                ("store", self.store_id.to_string()),
-                ("number", number.to_string()),
-                ("pickup", pickup.to_owned()),
-                ("receipt", receipt),
-            ],
-        )?;
-        Ok(())
+        self.record_for(number, pickup, order, None)
+    }
+
+    /// Supply only a server-authenticated session. Core rechecks it at acceptance.
+    pub fn record_for(
+        &self,
+        number: u64,
+        pickup: &str,
+        order: &Quote,
+        buyer: Option<baskrel_orders_postgres::BuyerSession>,
+    ) -> Result<(), String> {
+        run_sql(|| self.accept(number, pickup, order, buyer))
     }
 
     pub fn restore(&self, products: &mut [Product]) -> Result<u64, String> {

@@ -133,6 +133,47 @@ async fn checkout_from_a_previous_run_cannot_confirm_an_unrelated_new_cart() {
 }
 
 #[tokio::test]
+async fn changing_buyer_invalidates_immediate_receipt_and_duplicate_confirmation() {
+    let app = demo();
+    let (cookie, start) = visit(&app).await;
+    let add = format!("sku=mug&quantity=1&revision={start}");
+    request(&app, "/cart/add", &cookie, Some(&add)).await;
+    let revision = revision(request(&app, "/checkout", &cookie, None).await).await;
+    let confirm = format!("revision={revision}&pickup=morning");
+    let signed_in = app
+        .clone()
+        .layer(axum::Extension(baskrel_orders_postgres::BuyerSession {
+            store: 1,
+            account: 2,
+            revision: 1,
+        }));
+    for _ in 0..2 {
+        assert_eq!(
+            request(&signed_in, "/checkout", &cookie, Some(&confirm))
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+    }
+    assert_eq!(
+        request(&signed_in, "/orders/1001", &cookie, None)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, "/orders/1001", &cookie, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, "/checkout", &cookie, Some(&confirm))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+}
+
+#[tokio::test]
 async fn old_forms_do_not_buy_a_changed_cart_and_receipts_belong_to_one_browser() {
     let app = demo();
     let (a, start) = visit(&app).await;

@@ -51,7 +51,7 @@ pub enum Page {
     Product(String),
     Cart,
     Checkout,
-    Receipt(u64),
+    Receipt(u64, Option<baskrel_orders_postgres::BuyerSession>),
 }
 
 pub const TEMPLATES: &[(&str, &str)] = &[
@@ -130,11 +130,11 @@ pub fn render(
         Page::Cart => ("cart.html", shared),
         Page::Checkout if cart.lines.is_empty() => return Err(Error::EmptyCart),
         Page::Checkout => ("checkout.html", shared),
-        Page::Receipt(number) => {
+        Page::Receipt(number, buyer) => {
             let order = session
                 .receipt
                 .as_ref()
-                .filter(|receipt| receipt.number == number)
+                .filter(|receipt| receipt.number == number && receipt.matches(buyer))
                 .ok_or(Error::UnknownItem)?;
             ("receipt.html", context! { order, ..shared })
         }

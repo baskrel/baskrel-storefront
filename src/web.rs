@@ -200,9 +200,10 @@ async fn checkout(State(state): State<Shared>, headers: HeaderMap) -> Response {
 async fn receipt(
     State(state): State<Shared>,
     headers: HeaderMap,
+    buyer: Option<axum::Extension<baskrel_orders_postgres::BuyerSession>>,
     Path(number): Path<u64>,
 ) -> Response {
-    visit(&state, &headers, Page::Receipt(number))
+    visit(&state, &headers, Page::Receipt(number, buyer.map(|s| s.0)))
 }
 
 impl IntoResponse for Error {
@@ -264,6 +265,7 @@ fn change(
 async fn confirm(
     State(state): State<Shared>,
     headers: HeaderMap,
+    buyer: Option<axum::Extension<baskrel_orders_postgres::BuyerSession>>,
     Form(form): Form<Confirmation>,
 ) -> Result<Redirect, Error> {
     let mut store = state.lock().unwrap();
@@ -276,21 +278,24 @@ async fn confirm(
         ..
     } = &mut *store;
     let expected = *next_order;
+    let buyer = buyer.map(|s| s.0);
     let pickup = match form.pickup {
         crate::session::Pickup::Morning => "morning",
         crate::session::Pickup::Afternoon => "afternoon",
     };
-    let number = browsers
-        .get_mut(&id)
-        .unwrap()
-        .confirm(shop, form, next_order, |quote| {
-            if let Some(db) = database {
-                db.record(expected, pickup, quote).map_err(|error| {
-                    eprintln!("Order storage failed: {error}");
-                    Error::Storage
-                })?;
-            }
-            Ok(())
-        })?;
+    let number =
+        browsers
+            .get_mut(&id)
+            .unwrap()
+            .confirm(shop, form, next_order, buyer, |quote| {
+                if let Some(db) = database {
+                    db.record_for(expected, pickup, quote, buyer)
+                        .map_err(|error| {
+                            eprintln!("Order storage failed: {error}");
+                            Error::Storage
+                        })?;
+                }
+                Ok(())
+            })?;
     Ok(Redirect::to(&format!("/orders/{number}")))
 }

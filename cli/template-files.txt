@@ -52,6 +52,7 @@ migrations/002_store.sql
 src/assets.rs
 src/catalogue.rs
 src/database.rs
+src/database/acceptance.rs
 src/dev.rs
 src/lib.rs
 src/main.rs

@@ -502,10 +502,18 @@ fn known_name(shop: &Path, text: &str) -> bool {
         "<feature> = { path = \"custom/<feature>\" }" => true,
         "pickup_orders" => has("migrations/001_orders.sql", "pickup_orders"),
         "local_only" => has("src/web.rs", "fn local_only("),
-        "baskrel-catalog" | "baskrel-values" => has("Cargo.toml", text),
+        "baskrel-cart"
+        | "baskrel-catalog"
+        | "baskrel-customer-accounts-postgres"
+        | "baskrel-orders"
+        | "baskrel-orders-postgres"
+        | "baskrel-tax"
+        | "baskrel-values" => has("Cargo.toml", &format!("{text} = ")),
         "/products.json" => has("src/web.rs", "\"/products.json\""),
         "/stock" => has("src/web.rs", "\"/stock\""),
         "Database::record" => has("src/database.rs", "fn record("),
+        "Database::record_for" => has("src/database.rs", "fn record_for("),
+        "BuyerSession" => has("src/database.rs", "baskrel_orders_postgres::BuyerSession"),
         "Database::restore" => has("src/database.rs", "fn restore("),
         _ => (text.contains('/') || text.contains('.')) && inside(shop, text.trim_end_matches('/')),
     }

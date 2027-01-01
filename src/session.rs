@@ -1,5 +1,6 @@
 //! A single-process demo. Each browser gets a cart and its most recent receipt.
 use crate::shop::{Cart, Error, Quote, Shop};
+use baskrel_orders_postgres::BuyerSession;
 use serde::{Deserialize, Serialize};
 
 use uuid::Uuid;
@@ -52,6 +53,15 @@ pub struct Receipt {
     pub quote: Quote,
     pub pickup: Pickup,
     revision: Uuid,
+    #[serde(skip)]
+    buyer: Option<BuyerSession>,
+}
+
+impl Receipt {
+    pub fn matches(&self, buyer: Option<BuyerSession>) -> bool {
+        let key = |s: BuyerSession| (s.store, s.account, s.revision);
+        self.buyer.map(key) == buyer.map(key)
+    }
 }
 
 impl Session {
@@ -72,11 +82,13 @@ impl Session {
         shop: &mut Shop,
         form: Confirmation,
         next: &mut u64,
+        buyer: Option<BuyerSession>,
         save: impl FnOnce(&Quote) -> Result<(), Error>,
     ) -> Result<u64, Error> {
         if let Some(last) = &self.receipt
             && form.revision == last.revision
             && form.pickup == last.pickup
+            && last.matches(buyer)
         {
             return Ok(last.number);
         }
@@ -86,6 +98,7 @@ impl Session {
         let quote = shop.checkout_with(&mut self.cart, save)?;
         let number = *next;
         self.receipt = Some(Receipt {
+            buyer,
             number,
             quote,
             pickup: form.pickup,

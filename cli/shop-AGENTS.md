@@ -18,7 +18,7 @@ Shared Baskrel files, which a newer starter may change:
 - `src/`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
 - `Cargo.toml`, `Cargo.lock` and `custom/README.md`
 - The Dockerfile, container build exclusions and Compose service definition
-- Baskrel Core, the `baskrel-catalog` and `baskrel-values` dependencies that `Cargo.toml` pins
+- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-customer-accounts-postgres`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax` and `baskrel-values`
 
 Never hand edit Baskrel Core or its downloaded source, a migration that has already been applied, or a version or revision pin.
 
@@ -51,7 +51,7 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 
 - A feature's tables go in a separate `store` schema, never in `public`. Its migrations live in `custom/<feature>/migrations/`. Never edit one that has been applied. Add another.
 - The starter does not yet run feature migrations or give features a database connection. Explain this and agree on the wiring before adding storage.
-- Do not use direct SQL on Baskrel's `pickup_orders` table where a Baskrel function does the job. Use `Database::record` and `Database::restore`.
+- Do not write to `pickup_orders` directly. Use `Database::record` for guests only. For signed-in checkout use `Database::record_for` with a trusted `BuyerSession` from server authentication, never from the checkout form. Use `Database::restore` to rebuild stock once from the journal.
 
 For Podman or Docker, follow the README. The standalone image always runs the disposable sample. Compose uses this shop’s settings and keeps orders in a separate PostgreSQL volume. Rebuild after changing feature crates. Keep private files out of the build context.
 

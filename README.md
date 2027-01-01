@@ -54,7 +54,9 @@ Each PostgreSQL cluster identifies one shop. Use a fresh cluster for an unrelate
 
 **Upgrade:** Stop the shop and back up its entire `local/pgdata` or Compose volume, configuration and original CSV together. Before the first `dev` or `verify --init`, select the exact CSV bytes for the legacy history to carry forward. Migration 002 stops if orders exist but none match. Other histories remain archived, even if you later select their CSV. The journal reserves their numbers and resolves receipts by original CSV fingerprint and number. Neither field grants customer access.
 
-**Rollback:** Stop the shop and restore the matching backup with the previous binary and PostgreSQL major version. Older binaries split stock by CSV and cannot safely write to the upgraded journal. Restoring the backup loses subsequent writes; retain a separate copy for reconciliation.
+Opening a durable shop also applies Core’s account and order migrations. New checkouts save the accepted order, purchased names and pickup receipt in one transaction. Only the pickup journal drives stock restoration. Existing receipts stay in the journal without an inferred buyer or a second stock deduction.
+
+**Rollback:** Stop the shop and restore the matching backup with the previous binary and PostgreSQL major version. Older binaries may split stock by CSV or write receipts without Core orders. Restoring the backup loses subsequent writes; retain a separate copy for reconciliation.
 
 ## Create a store with the CLI
 
@@ -101,6 +103,10 @@ See [how the sample becomes a pickup catalogue](fixtures/README.md) for variatio
 1. Filter by Accessories and add one Beanie to the cart. Check [stock](http://127.0.0.1:4317/stock?sku=woo-beanie). A fresh demo has three units, two available online and one held for walk-ins.
 2. Choose a pickup window and place a demo order. The server rechecks availability. Stock drops to two units with one online. No payment or actual pickup takes place.
 3. Compare [the catalogue API](http://127.0.0.1:4317/products.json) with the [optional read-only MCP connector](mcp/README.md). Prices use integer cents. The core shop works without Node.js or browser JavaScript.
+
+Submitting the same cart revision and pickup window again returns the same receipt. Only the latest receipt is available in that browser session. Both retries and receipt access require the same guest session or the same signed-in store, account and account revision. If saving fails, the cart stays intact. Review it before retrying.
+
+Guest checkout needs no account. For signed-in checkout, authentication middleware must supply a trusted Core `BuyerSession` request extension on both confirmation and receipt requests. Never build it from form fields. Only PostgreSQL-backed checkout checks the account and revision with Core before accepting a purchase. If verification fails, checkout stops rather than falling back to guest checkout.
 
 **Using your own data** — try the [simple CSV example](tests/legacy.csv) with the dry run above. Review [import rules and skipped rows](fixtures/README.md#importing-a-separate-file) before selecting a catalogue. Keep merchant exports out of Git.
 
