@@ -59,6 +59,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "baskrel-catalog"
+version = "0.43.0"
+source = "git+https://github.com/baskrel/baskrel.git?rev=a33e9002679b1bc63a9f74f95989f833881165f9#a33e9002679b1bc63a9f74f95989f833881165f9"
+
+[[package]]
+name = "baskrel-grouped-picker"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "baskrel-storefront"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "baskrel-catalog",
+ "baskrel-values",
+ "csv",
+ "minijinja",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml",
+ "tower",
+ "uuid",
+]
+
+[[package]]
+name = "baskrel-values"
+version = "0.43.0"
+source = "git+https://github.com/baskrel/baskrel.git?rev=a33e9002679b1bc63a9f74f95989f833881165f9#a33e9002679b1bc63a9f74f95989f833881165f9"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -806,35 +844,6 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
-
-[[package]]
-name = "baskrel-catalog"
-version = "0.43.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=a33e9002679b1bc63a9f74f95989f833881165f9#a33e9002679b1bc63a9f74f95989f833881165f9"
-
-[[package]]
-name = "baskrel-storefront"
-version = "0.1.0"
-dependencies = [
- "axum",
- "csv",
- "minijinja",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "toml",
- "tower",
- "uuid",
- "baskrel-catalog",
- "baskrel-values",
-]
-
-[[package]]
-name = "baskrel-values"
-version = "0.43.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=a33e9002679b1bc63a9f74f95989f833881165f9#a33e9002679b1bc63a9f74f95989f833881165f9"
 
 [[package]]
 name = "zmij"

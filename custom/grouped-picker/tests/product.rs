@@ -1,0 +1,43 @@
+use axum::{Router, body::Body, http::Request};
+use baskrel_grouped_picker::{Choice, Host, Product, router};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+struct FakeHost;
+
+impl Host for FakeHost {
+    fn product(&self, id: &str) -> Option<Product> {
+        (id == "box").then(|| Product {
+            name: "Gift box".into(),
+            price: "$12.34".into(),
+            choices: vec![Choice {
+                label: "<script>alert('choice')</script>".into(),
+            }],
+        })
+    }
+}
+
+#[tokio::test]
+async fn product_route_escapes_choices_and_shows_host_price() {
+    let app = Router::new().nest("/picker", router(Arc::new(FakeHost)));
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/picker/box")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    let html = std::str::from_utf8(&body).unwrap();
+    assert!(html.contains("$12.34"), "{html}");
+    assert!(
+        html.contains("&lt;script&gt;alert(&#39;choice&#39;)&lt;/script&gt;"),
+        "{html}"
+    );
+    assert!(!html.contains("<script>"), "{html}");
+}

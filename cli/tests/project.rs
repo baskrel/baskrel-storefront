@@ -112,6 +112,27 @@ fn new_delivers_a_verified_project_with_an_independent_git_history() {
 }
 
 #[test]
+fn new_project_workspace_builds_with_the_supplied_lockfile() {
+    let root = fixture();
+    report(root.path(), &["new", "locked", "--non-interactive"], true);
+    assert!(
+        root.path()
+            .join("locked/custom/grouped-picker/src/lib.rs")
+            .is_file()
+    );
+    let output = Command::new("cargo")
+        .args(["+stable", "check", "--locked", "--offline", "--workspace"])
+        .current_dir(root.path().join("locked"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn never_replaces_even_an_empty_directory_or_a_dangling_link() {
     let root = fixture();
     let destination = root.path().join("used");
