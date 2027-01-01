@@ -26,8 +26,9 @@ impl Host for FakeHost {
         &self,
         _session: &SessionContext,
         _id: &str,
+        _entry: Option<&str>,
         _selections: &[baskrel_grouped_picker::Selection],
-    ) -> Result<Product, String> {
+    ) -> Result<baskrel_grouped_picker::Quote, String> {
         Err("Not configured".into())
     }
 }

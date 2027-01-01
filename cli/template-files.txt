@@ -38,6 +38,7 @@ custom/README.md
 custom/grouped-picker/Cargo.toml
 custom/grouped-picker/README.md
 custom/grouped-picker/src/lib.rs
+custom/grouped-picker/tests/cart.rs
 custom/grouped-picker/tests/nested.rs
 custom/grouped-picker/tests/product.rs
 custom/grouped-picker/tests/quote.rs

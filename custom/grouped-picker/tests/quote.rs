@@ -3,7 +3,9 @@ use axum::{
     body::Body,
     http::{Request, header},
 };
-use baskrel_grouped_picker::{Choice, Group, Host, Product, Selection, SessionContext, router};
+use baskrel_grouped_picker::{
+    Choice, Group, Host, Product, Quote, Selection, SessionContext, router,
+};
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -40,15 +42,19 @@ impl Host for QuoteHost {
         &self,
         session: &SessionContext,
         id: &str,
+        _entry: Option<&str>,
         selections: &[Selection],
-    ) -> Result<Product, String> {
+    ) -> Result<Quote, String> {
         assert_eq!(id, "box");
         assert_eq!(selections.len(), 1);
         assert_eq!(selections[0].path, ["fruit", "apple", "finish", "spice"]);
         assert_eq!(selections[0].quantity, 1);
         let mut product = self.product(session, id).unwrap();
         product.price = "$12.75".into();
-        Ok(product)
+        Ok(Quote {
+            product,
+            token: "test".into(),
+        })
     }
 }
 
@@ -90,8 +96,9 @@ impl Host for RejectHost {
         &self,
         _session: &SessionContext,
         _id: &str,
+        _entry: Option<&str>,
         _selections: &[Selection],
-    ) -> Result<Product, String> {
+    ) -> Result<Quote, String> {
         Err("Unavailable <now>".into())
     }
 }

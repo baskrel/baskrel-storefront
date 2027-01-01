@@ -1,5 +1,5 @@
 use axum::{Extension, Router, body::Body, http::Request};
-use baskrel_grouped_picker::{Host, Product, Selection, SessionContext, router};
+use baskrel_grouped_picker::{Host, Product, Quote, Selection, SessionContext, router};
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -18,9 +18,13 @@ impl Host for SessionHost {
         &self,
         session: &SessionContext,
         id: &str,
+        _entry: Option<&str>,
         _selections: &[Selection],
-    ) -> Result<Product, String> {
-        self.product(session, id).ok_or("Not found".into())
+    ) -> Result<Quote, String> {
+        Ok(Quote {
+            product: self.product(session, id).ok_or("Not found")?,
+            token: "test".into(),
+        })
     }
 }
 

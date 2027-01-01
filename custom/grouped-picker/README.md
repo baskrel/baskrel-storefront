@@ -18,20 +18,54 @@ The host's `product` method supplies a product name, display price and nested
 groups and choices for `GET /{id}`. The route returns 404 when the host returns
 `None`. A quantity form sends alternating group and choice IDs to the host's
 `quote` method via `POST /{id}/quote`. A successful quote returns a fresh
-projection. If the product still exists, a rejected quote returns HTTP 422,
-displays the host's error and retains choices still present in the product
-projection so the shopper can retry. If the product no longer exists, it
-returns 404.
+projection and an opaque host-issued review token. A rejected quote returns
+HTTP 422, displays the host's error and retains choices still present in the
+projection so the shopper can retry. It instead returns 404 if `product`
+returns `None` for a new entry or `edit` returns `None` for an edit, even if
+the product itself still exists.
 
-The host must treat every submitted path and quantity as untrusted and validate
-them, including availability and all pricing. The route does not accept a
-price from the browser. All displayed host text is HTML escaped. IDs must be
+The host must treat every submitted path, quantity, entry ID and token as
+untrusted and validate them, including availability and all pricing. The route
+does not accept a price from the browser. All displayed host text is HTML
+escaped. IDs must be
 nonempty and unique among siblings; the path alternates group and choice IDs.
 Encoded paths are limited to 64 IDs and 4,096 bytes; longer paths can render
 but their submissions return HTTP 400, even when the quantity is zero.
 
+## Provisional cart contract
+
+`cart` must return only the current session's entries. The picker lists them
+at `GET /cart` with edit links. Product ID `cart` is reserved by this route.
+`GET /{id}/edit/{entry}` invokes `edit`, which must return an entry only if it
+belongs to the current session and product. The default `cart` and `edit`
+callbacks return `None`, so those routes return 404 until configured. The
+picker passes the requested entry to `quote`; the host must
+recheck ownership and account for the current basket when projecting and
+quoting. IDs that are empty, `.` or `..` cannot be linked to an edit page.
+
+The host must bind each quote token to the session, product, cart identity and
+version, exact selections, all accepted terms and, for edits, the specific
+entry and its version. It must enforce those bindings server-side. Tokens are
+untrusted input, not proof of a valid review by themselves.
+
+On `POST /{id}/add`, `commit` must atomically recheck the token, session,
+ownership, availability and current terms, then apply exactly that add or edit.
+It must persist an idempotency result so an exact retry returns the same result
+without another mutation, including under concurrent requests. A token used
+with another session or product, altered context, or conflicting operation
+must fail. Do not implement the operation by trusting the token's contents or
+the displayed price. `Changed` must not mutate the cart: return the previous
+terms and a fresh review and token, requiring an explicit new acceptance.
+`Changed` and `Conflict` return HTTP 409. The default `commit` returns
+`Conflict` and therefore HTTP 409. The picker cannot enforce these guarantees
+if the host does not implement them.
+
+The cart list and commit response are host projections, not a checkout.
+The host must revalidate at checkout. The route does not provide CSRF
+protection, persistence or production session management.
+
 The interface is provisional. It does not yet support progress, availability
-display, cart mutations or checkout revalidation. Trusted session context
-only scopes host calls; it does not by itself implement session isolation. Those
-features require authoritative host operations before this crate is ready for
-an actual shop. The test host is synthetic; it is not a Core integration.
+display, a production cart host or checkout revalidation. Trusted session
+context only scopes host calls; it does not by itself implement session
+isolation. The test hosts are synthetic; they are not a Core integration.
+Do not use this crate for orders.

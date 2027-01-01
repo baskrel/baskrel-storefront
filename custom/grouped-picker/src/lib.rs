@@ -38,6 +38,40 @@ pub struct Selection {
     pub quantity: u32,
 }
 
+/// An authoritative review and an opaque, host-issued commitment token.
+pub struct Quote {
+    pub product: Product,
+    pub token: String,
+}
+
+/// The host's current editable entry projection.
+pub struct Edit {
+    pub product: Product,
+    pub selections: Vec<Selection>,
+}
+
+/// A cart entry supplied by the host for the current session.
+pub struct CartEntry {
+    pub product: String,
+    pub entry: String,
+    pub summary: String,
+}
+
+/// Result of an atomic host cart operation.
+pub enum CartResult {
+    Applied {
+        entry: String,
+        summary: String,
+    },
+    Changed {
+        previous: String,
+        review: Quote,
+        selections: Vec<Selection>,
+        entry: Option<String>,
+    },
+    Conflict(String),
+}
+
 /// A trusted session identifier inserted by the host's authentication middleware.
 /// Never construct this directly from an unverified request value.
 #[derive(Clone)]
@@ -51,16 +85,67 @@ pub trait Host: Send + Sync + 'static {
         &self,
         session: &SessionContext,
         id: &str,
+        entry: Option<&str>,
         selections: &[Selection],
-    ) -> Result<Product, String>;
+    ) -> Result<Quote, String>;
+    /// Return an entry only when it belongs to the given session.
+    fn edit(&self, _session: &SessionContext, _id: &str, _entry: &str) -> Option<Edit> {
+        None
+    }
+    /// Return only entries accessible to this session.
+    fn cart(&self, _session: &SessionContext) -> Option<Vec<CartEntry>> {
+        None
+    }
+    /// Atomically validate the reviewed token and apply or replay its cart operation.
+    fn commit(&self, _session: &SessionContext, _id: &str, _token: &str) -> CartResult {
+        CartResult::Conflict("Cart operation is not configured".into())
+    }
 }
 
 /// Construct an opt-in router. Mount it under an application-owned path.
 pub fn router(host: Arc<dyn Host>) -> Router {
     Router::new()
+        .route("/cart", get(cart))
         .route("/{id}", get(product))
         .route("/{id}/quote", post(quote))
+        .route("/{id}/add", post(add))
+        .route("/{id}/edit/{entry}", get(edit))
         .with_state(host)
+}
+
+async fn cart(
+    State(host): State<Arc<dyn Host>>,
+    session: Option<Extension<SessionContext>>,
+) -> Result<Html<String>, StatusCode> {
+    let Extension(session) = session.ok_or(StatusCode::UNAUTHORIZED)?;
+    let entries = host.cart(&session).ok_or(StatusCode::NOT_FOUND)?;
+    let mut html = String::from("<!doctype html><html lang=\"en\"><body><main><h1>Cart</h1><ul>");
+    for entry in entries {
+        html.push_str(&format!("<li>{}", escape(&entry.summary)));
+        if let (Some(product), Some(id)) =
+            (path_segment(&entry.product), path_segment(&entry.entry))
+        {
+            html.push_str(&format!(" <a href=\"./{product}/edit/{id}\">Edit</a>"));
+        }
+        html.push_str("</li>");
+    }
+    html.push_str("</ul></main></body></html>");
+    Ok(Html(html))
+}
+
+fn path_segment(value: &str) -> Option<String> {
+    if value.is_empty() || value == "." || value == ".." {
+        return None;
+    }
+    let mut result = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'~') {
+            result.push(char::from(byte));
+        } else {
+            write!(result, "%{byte:02X}").unwrap();
+        }
+    }
+    Some(result)
 }
 
 async fn product(
@@ -81,6 +166,27 @@ async fn product(
         &[],
         &format!("./{segment}/quote"),
         None,
+        None,
+        None,
+    )))
+}
+
+async fn edit(
+    State(host): State<Arc<dyn Host>>,
+    Path((id, entry)): Path<(String, String)>,
+    session: Option<Extension<SessionContext>>,
+) -> Result<Html<String>, StatusCode> {
+    let Extension(session) = session.ok_or(StatusCode::UNAUTHORIZED)?;
+    let edit = host
+        .edit(&session, &id, &entry)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Ok(Html(render(
+        &edit.product,
+        &edit.selections,
+        "../quote",
+        None,
+        None,
+        Some(&entry),
     )))
 }
 
@@ -91,8 +197,9 @@ async fn quote(
     Form(fields): Form<BTreeMap<String, String>>,
 ) -> Result<Response, StatusCode> {
     let Extension(session) = session.ok_or(StatusCode::UNAUTHORIZED)?;
+    let entry = fields.get("entry").map(String::as_str);
     let mut selections = Vec::new();
-    for (key, value) in fields {
+    for (key, value) in &fields {
         let Some(encoded) = key.strip_prefix("q.") else {
             continue;
         };
@@ -102,16 +209,61 @@ async fn quote(
             selections.push(Selection { path, quantity });
         }
     }
-    match host.quote(&session, &id, &selections) {
-        Ok(product) => Ok(Html(render(&product, &selections, "quote", None)).into_response()),
+    match host.quote(&session, &id, entry, &selections) {
+        Ok(review) => Ok(Html(render(
+            &review.product,
+            &selections,
+            "quote",
+            None,
+            Some(&review.token),
+            entry,
+        ))
+        .into_response()),
         Err(error) => {
-            let product = host.product(&session, &id).ok_or(StatusCode::NOT_FOUND)?;
+            let product = if let Some(entry) = entry {
+                host.edit(&session, &id, entry).map(|edit| edit.product)
+            } else {
+                host.product(&session, &id)
+            }
+            .ok_or(StatusCode::NOT_FOUND)?;
             Ok((
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Html(render(&product, &selections, "quote", Some(&error))),
+                Html(render(
+                    &product,
+                    &selections,
+                    "quote",
+                    Some(&error),
+                    None,
+                    entry,
+                )),
             )
                 .into_response())
         }
+    }
+}
+
+async fn add(
+    State(host): State<Arc<dyn Host>>,
+    Path(id): Path<String>,
+    session: Option<Extension<SessionContext>>,
+    Form(fields): Form<BTreeMap<String, String>>,
+) -> Result<Response, StatusCode> {
+    let Extension(session) = session.ok_or(StatusCode::UNAUTHORIZED)?;
+    let token = fields.get("token").ok_or(StatusCode::BAD_REQUEST)?;
+    match host.commit(&session, &id, token) {
+        CartResult::Applied { entry, summary } => {
+            let mut html = format!("<!doctype html><html lang=\"en\"><body><main><p>{}</p><a href=\"../cart\">View cart</a>", escape(&summary));
+            if let Some(entry) = path_segment(&entry) {
+                write!(html, " <a href=\"edit/{entry}\">Edit entry</a>").unwrap();
+            }
+            html.push_str("</main></body></html>");
+            Ok(Html(html).into_response())
+        }
+        CartResult::Changed { previous, review, selections, entry } => {
+            let message = format!("Terms changed from {previous}. Review the new terms and accept again.");
+            Ok((StatusCode::CONFLICT, Html(render(&review.product, &selections, "quote", Some(&message), Some(&review.token), entry.as_deref()))).into_response())
+        }
+        CartResult::Conflict(error) => Ok((StatusCode::CONFLICT, Html(format!("<!doctype html><html lang=\"en\"><body><main><p role=\"alert\">{}</p></main></body></html>", escape(&error)))).into_response()),
     }
 }
 
@@ -144,6 +296,8 @@ fn render(
     selections: &[Selection],
     action: &str,
     error: Option<&str>,
+    token: Option<&str>,
+    entry: Option<&str>,
 ) -> String {
     let mut html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{}</title></head><body><main><h1>{}</h1><p>{}</p><form method=\"post\" action=\"{}\">",
@@ -155,6 +309,12 @@ fn render(
     if let Some(error) = error {
         html.push_str(&format!("<p role=\"alert\">{}</p>", escape(error)));
     }
+    if let Some(entry) = entry {
+        html.push_str(&format!(
+            "<input type=\"hidden\" name=\"entry\" value=\"{}\">",
+            escape(entry)
+        ));
+    }
     let mut next_id = 0;
     render_groups(
         &mut html,
@@ -163,7 +323,11 @@ fn render(
         &mut Vec::new(),
         selections,
     );
-    html.push_str("<button type=\"submit\">Update quote</button></form></main></body></html>");
+    html.push_str("<button type=\"submit\">Update quote</button></form>");
+    if let Some(token) = token {
+        html.push_str(&format!("<p>Only the last reviewed choices will be saved. Update the quote to review changes.</p><form method=\"post\" action=\"add\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button type=\"submit\">Accept reviewed choices</button></form>", escape(token)));
+    }
+    html.push_str("</main></body></html>");
     html
 }
 
