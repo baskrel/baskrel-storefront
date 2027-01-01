@@ -101,6 +101,7 @@ fn new_delivers_a_verified_project_with_an_independent_git_history() {
     assert_eq!(created["products"], 0);
     let project = root.path().join("camp");
     assert!(project.join("local/verified").is_file());
+    assert!(project.join("src/web/accounts/companies.rs").is_file());
     assert!(project.join("baskrel.toml").is_file());
     let git = Command::new("git")
         .current_dir(&project)
@@ -411,6 +412,13 @@ fn generated_rules_only_name_files_and_commands_that_exist() {
         report(root.path(), &[&["new", name], flags].concat(), true);
         let shop = root.path().join(name);
         let rules = fs::read_to_string(shop.join("AGENTS.md")).unwrap();
+        for path in [
+            "src/web/accounts/assistants.rs",
+            "src/web/accounts/assistants/tools.rs",
+            "mcp/history.mjs",
+        ] {
+            assert!(shop.join(path).is_file(), "missing {path}");
+        }
         assert!(rules.contains("custom/<feature>/"));
         assert!(rules.contains(&format!("]({CORE_GUIDE})")));
         // Imported and empty shops have other SKUs, or none.
@@ -540,10 +548,32 @@ fn known_name(shop: &Path, text: &str) -> bool {
         "<feature> = { path = \"custom/<feature>\" }" => true,
         "pickup_orders" => has("migrations/001_orders.sql", "pickup_orders"),
         "local_only" => has("src/web.rs", "fn local_only("),
-        "baskrel-catalog" | "baskrel-values" => has("Cargo.toml", text),
+        "baskrel-cart"
+        | "baskrel-catalog"
+        | "baskrel-companies"
+        | "baskrel-companies-postgres"
+        | "baskrel-customer-accounts-postgres"
+        | "baskrel-customer-postgres"
+        | "baskrel-oauth"
+        | "baskrel-orders"
+        | "baskrel-orders-postgres"
+        | "baskrel-payments-postgres"
+        | "baskrel-tax"
+        | "baskrel-values" => has("Cargo.toml", &format!("{text} = ")),
         "/products.json" => has("src/web.rs", "\"/products.json\""),
         "/stock" => has("src/web.rs", "\"/stock\""),
         "Database::record" => has("src/database.rs", "fn record("),
+        "Database::record_guest" => has("src/database.rs", "fn record_guest("),
+        "email" | "tracking" => has("templates/checkout.html", &format!("name=\"{text}\"")),
+        "guest" => has("templates/checkout.html", "if guest"),
+        "guest@example.test" => has("templates/checkout.html", "guest@example.test"),
+        "Database::record_for" => has("src/database.rs", "fn record_for("),
+        "reviewer" => has("templates/account.html", "if reviewer"),
+        "ViewCompanyOrders" => has(
+            "src/web/accounts/companies.rs",
+            "Permission::ViewCompanyOrders",
+        ),
+        "BuyerSession" => has("src/database.rs", "baskrel_orders_postgres::BuyerSession"),
         "Database::restore" => has("src/database.rs", "fn restore("),
         _ => (text.contains('/') || text.contains('.')) && inside(shop, text.trim_end_matches('/')),
     }
@@ -553,6 +583,8 @@ fn known_name(shop: &Path, text: &str) -> bool {
 fn known_command(shop: &Path, line: &str) -> bool {
     let has = |file, needle: &str| source(shop, file).contains(needle);
     match line {
+        "account-shop --companies" => has("src/main.rs", "arg == \"--companies\""),
+        "account-shop --assistants" => has("src/main.rs", "arg == \"--assistants\""),
         "cd .." | "cd <shop>" => true,
         "cp -Rp . ../<shop>-backup" => true,
         "git status" | "git add --all" | "git commit -m \"chore: save work before update\"" => true,

@@ -18,7 +18,7 @@ Shared Baskrel files, which a newer starter may change:
 - `src/`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
 - `Cargo.toml`, `Cargo.lock` and `custom/README.md`
 - The Dockerfile, container build exclusions and Compose service definition
-- Baskrel Core, the `baskrel-catalog` and `baskrel-values` dependencies that `Cargo.toml` pins
+- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-companies`, `baskrel-companies-postgres`, `baskrel-customer-accounts-postgres`, `baskrel-customer-postgres`, `baskrel-oauth`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax`, `baskrel-values` and the test dependency `baskrel-payments-postgres`
 
 Never hand edit Baskrel Core or its downloaded source, a migration that has already been applied, or a version or revision pin.
 
@@ -51,9 +51,12 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 
 - A feature's tables go in a separate `store` schema, never in `public`. Its migrations live in `custom/<feature>/migrations/`. Never edit one that has been applied. Add another.
 - The starter does not yet run feature migrations or give features a database connection. Explain this and agree on the wiring before adding storage.
-- Do not use direct SQL on Baskrel's `pickup_orders` table where a Baskrel function does the job. Use `Database::record` and `Database::restore`.
+- Do not write to `pickup_orders` directly. `Database::record` bypasses guest email storage and tracking. Keep the PostgreSQL guest checkout path through `Database::record_guest`. For signed-in checkout pass the reviewed purchase and a trusted `BuyerSession` from server authentication to the acceptance transaction, never from the checkout form. `Database::record_for` is for personal purchases only. Use `Database::restore` to rebuild stock once from the journal.
+- When adapting `templates/checkout.html`, preserve the required `email` field under `guest` and the optional `tracking` checkbox under `guest` and `tracking`. Use fictional addresses. Never log guest links or request bodies.
 
 For Podman or Docker, follow the README. The standalone image always runs the disposable sample. Compose uses this shop’s settings and keeps orders in a separate PostgreSQL volume. Rebuild after changing feature crates. Keep private files out of the build context.
+
+The optional passwordless previews in [README.md](README.md) under “Try passwordless accounts” require localhost instead of the numeric address below. Use fictional buyers only. The disposable account demo ignores the project catalogue. The PostgreSQL account shop uses the project catalogue but keeps its own cluster, separate from ordinary dev and Compose. Do not read out inbox codes. Only for a requested private history check, follow [the MCP guide](mcp/README.md) with `account-shop --assistants`. Leave each passkey approval to the user. Pass the selected file path to the private connector. Never display, copy or commit its bearer credential.
 
 Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on all container interfaces. Publish port 4317 only on host loopback and avoid host networking.
 
@@ -146,6 +149,14 @@ There is no update command and no automatic merge. Take these steps in order and
    git diff --no-index src ../<fresh-shop>/src
    ```
 
+   Copy `templates/account.html` from the fresh shop if missing. The binary embeds it even when accounts are disabled. If it already exists, merge the order navigation, filters and purchase list. Merge the responsive list and card styles from `assets/shop.css` and the optional account links from the base and receipt templates. Preserve your own theme. Include `src/web/accounts/history.rs` in the shared source changes.
+
+   Include `src/web/accounts/companies.rs` even when companies are disabled. Merge the company selector and `reviewer` notice in `templates/account.html` and the company label in `templates/base.html`. Before starting `account-shop --companies`, review “Shop for a company” in [the README](README.md). Back up existing company data before migration 0002. Grant `ViewCompanyOrders` only to designated reviewers.
+
+   Keep `templates/purchase.html` even if accounts are disabled. Include `src/web/accounts/purchase.rs` and merge the number links and receipt styles. Keep the orders adapter’s assistant feature (which enables buyers) and payments feature. Include `src/web/accounts/assistants.rs`, `src/web/accounts/assistants/tools.rs` and `mcp/history.mjs`. Merge the Connected assistants section and passkey controls even if the runtime option stays off. The local checkout does not collect payments. In the PostgreSQL account preview, open a signed-in purchase from Orders, check the timeline, then switch contexts or sign out and verify the link no longer opens.
+
+   Merge the fresh `templates/checkout.html` guest section into your checkout form. Keep the required `email` field under `guest`, even when tracking is unavailable, and the optional `tracking` checkbox inside its own condition. PostgreSQL guest checkout returns HTTP 400 without an email. Test with `guest@example.test`.
+
    Take new pins by copying `Cargo.toml` and `Cargo.lock` from the fresh shop, then add your feature dependency lines again. Bring over the other shared changes, keeping your own. If both sides changed the same code, or the newer starter changes a migration you have applied, stop and ask. Only after every change is in, run `cargo +stable check --workspace` to refresh `Cargo.lock`.
 
-6. **Compare the results.** In your shop folder, repeat step 2 with the same SKUs, restarting the preview. For Compose, rebuild the image and use the original engine, project name and volume. Product counts, stock and checkout results should match unless the update says why they differ. If they do not, keep the backup and stop. A change to the catalogue bytes starts a separate order history.
+6. **Compare the results.** Before upgrading the journal, read “Keep orders across catalogue edits” in `README.md`. In your shop folder, repeat step 2 with the same SKUs, restarting the preview. For Compose, rebuild the image and use the original engine, project name and volume. Product counts, stock and checkout results should match unless the update says why they differ. If they do not, keep the backup and stop.
