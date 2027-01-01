@@ -346,6 +346,7 @@ dependencies = [
  "baskrel-orders-postgres",
  "baskrel-tax",
  "baskrel-values",
+ "chrono",
  "csv",
  "minijinja",
  "serde",

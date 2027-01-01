@@ -1,10 +1,59 @@
 {% extends "base.html" %}
-{% block title %}My account{% endblock %}
+{% block title %}{% if orders %}Orders{% else %}My account{% endif %}{% endblock %}
 {% block main %}
-<section class="panel">
-  <h1>My account</h1>
+<section class="{% if email and history %}history{% else %}panel{% endif %}">
+  <h1>{% if orders %}Orders{% else %}My account{% endif %}</h1>
   {% if email %}
-  <h2>Profile</h2>
+  {% if history %}
+  <nav aria-label="My account">
+    <a href="/account"{% if not orders %} aria-current="page"{% endif %}>Overview</a>
+    <a href="/account/orders"{% if orders %} aria-current="page"{% endif %}>Orders</a>
+    <a href="#profile">Profile</a>
+  </nav>
+  {% if orders %}
+  <form class="order-filters" aria-label="Filter orders" action="/account/orders">
+    <label>Search orders
+      <input type="search" name="q" value="{{ filters.q }}" placeholder="Number or product name" maxlength="256">
+    </label>
+    <label>Status
+      <select name="status">
+        <option value="">All statuses</option>
+        {% for status in ["open", "completed", "cancelled"] %}
+        <option value="{{ status }}"{% if filters.status == status %} selected{% endif %}>{{ status | capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Channel
+      <select name="channel">
+        <option value="">All channels</option>
+        {% for channel in ["online", "counter"] %}
+        <option value="{{ channel }}"{% if filters.channel == channel %} selected{% endif %}>{{ channel | capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>From (UTC)<input type="date" min="1970-01-01" name="from" value="{{ filters.from }}"></label>
+    <label>Through (UTC)<input type="date" min="1970-01-01" name="to" value="{{ filters.to }}"></label>
+    <button>Apply filters</button>
+    <a href="/account/orders">Clear filters</a>
+  </form>
+  {% else %}<h2>Active orders</h2>{% endif %}
+  <ul class="purchases">
+  {% for item in items %}
+    <li>
+      <strong>#{{ item.number }}</strong>
+      <time datetime="{{ item.date }}" title="Order date (UTC)">{{ item.date }}</time>
+      <span>{{ item.channel or "Unknown channel" }}</span>
+      <span class="lifecycle">{{ item.status }}</span>
+      <strong>{{ item.total | cad }} {{ item.currency }}</strong>
+    </li>
+  {% else %}
+    <li>{% if orders %}No matching purchases.{% else %}No active orders.{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% if next %}<a href="/account/orders?after={{ next }}" rel="next">Next page →</a>{% endif %}
+  {% if not orders %}<a href="/account/orders">View all orders →</a>{% endif %}
+  {% endif %}
+  <h2 id="profile" tabindex="-1">Profile</h2>
   {% if '@' in email %}
   <p>Verified email: {{ email }}</p>
   {% else %}

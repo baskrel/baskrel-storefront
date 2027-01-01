@@ -42,6 +42,7 @@ button:disabled { background: #e7ece8; color: #526057; cursor: default }
 .wrap { width: min(1160px, 92%); margin-inline: auto }
 .row { display: flex; gap: 1rem; align-items: center; justify-content: space-between }
 header { border-bottom: 1px solid var(--line) }
+header .wrap { flex-wrap: wrap }
 header .wrap, footer { padding-block: 1.1rem }
 .brand { font-size: 1.48rem; font-weight: 800; letter-spacing: -.055em }
 .demo, .stock, .muted, footer { color: var(--muted); font-size: .92rem }
@@ -50,6 +51,38 @@ header .wrap, footer { padding-block: 1.1rem }
 main { flex: 1; padding-block: 2rem 4rem }
 footer { border-top: 1px solid var(--line); flex-wrap: wrap; gap: .25rem }
 footer span:first-child { font-weight: 720 }
+
+/* Personal purchases */
+.history { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr) }
+.history > button, .history > a { justify-self: start }
+.history nav { border-bottom: 1px solid var(--line); padding-bottom: 1rem }
+.history #profile { border-top: 1px solid var(--line); padding-top: 1.5rem; margin-top: 1rem }
+.order-filters {
+  display: flex; flex-wrap: wrap; gap: 1rem; align-items: end;
+  background: #edf6f0; border-radius: 1rem; padding: 1.25rem;
+}
+.order-filters label { display: grid; flex: 1 1 10rem; min-width: 0; gap: .35rem; font-weight: 650 }
+.order-filters label:first-child { flex-basis: 17rem }
+.order-filters input[type], .order-filters select {
+  width: 100%; min-width: 0; min-height: 44px; padding: .5rem .65rem;
+  font: 1rem/1.5 system-ui, sans-serif; color: var(--ink);
+  border-radius: .55rem; background: white; border: 1px solid #758e84;
+}
+.order-filters a { line-height: 44px }
+.purchases { padding: 0; margin: 0; list-style: none; font-variant-numeric: tabular-nums }
+.purchases li {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem;
+  align-items: center; border-bottom: 1px solid var(--line); padding: 1.15rem .6rem;
+}
+.purchases li:only-child:not(:has(strong)) { display: block; color: var(--muted) }
+.purchases strong:last-child { text-align: right }
+.lifecycle { justify-self: start; background: #dff3ea; color: var(--green); border-radius: 2rem; padding: .2rem .75rem; font-weight: 650 }
+@media (max-width: 760px) {
+  .purchases { display: grid; gap: .85rem }
+  .purchases li { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1rem; border: 1px solid var(--line); border-radius: 1rem; background: white }
+  .purchases time, .lifecycle { justify-self: end }
+  .purchases strong:last-child { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: .75rem }
+}
 
 /* Catalogue */
 .banner {

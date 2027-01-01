@@ -148,7 +148,7 @@ There is no update command and no automatic merge. Take these steps in order and
    git diff --no-index src ../<fresh-shop>/src
    ```
 
-   Copy `templates/account.html` from the fresh shop if missing. The binary embeds it even when accounts are disabled. Merge the optional account links into your existing base and receipt templates without replacing your theme.
+   Copy `templates/account.html` from the fresh shop if missing. The binary embeds it even when accounts are disabled. If it already exists, merge the order navigation, filters and purchase list. Merge the responsive list and card styles from `assets/shop.css` and the optional account links from the base and receipt templates. Preserve your own theme. Include `src/web/accounts/history.rs` in the shared source changes.
 
    Take new pins by copying `Cargo.toml` and `Cargo.lock` from the fresh shop, then add your feature dependency lines again. Bring over the other shared changes, keeping your own. If both sides changed the same code, or the newer starter changes a migration you have applied, stop and ask. Only after every change is in, run `cargo +stable check --workspace` to refresh `Cargo.lock`.
 

@@ -19,6 +19,7 @@ sqlx = { version = "0.9", default-features = false, features = ["postgres", "run
 webauthn-rs = { version = "0.6.3", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 csv = "1.4"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 minijinja = { version = "2", features = ["urlencode"] }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "signal"] }

@@ -1,8 +1,10 @@
 //! Local identity provider for disposable and PostgreSQL previews.
 use super::*;
 use tokio::time::{Duration, Instant};
+mod history;
 mod passkeys;
 mod persistent;
+pub(crate) use history::Continuation;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Buyer {
@@ -113,7 +115,8 @@ impl Accounts {
 
 pub(super) fn routes() -> Router<Shared> {
     Router::new()
-        .route("/account", get(profile))
+        .route("/account", get(history::overview))
+        .route("/account/orders", get(history::orders))
         .merge(passkeys::routes())
         .route("/account/email", post(email))
         .route("/account/verify", post(verify))
@@ -127,10 +130,6 @@ async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Redirect {
         store.accounts.as_mut().unwrap().pending.remove(&id);
     }
     Redirect::to("/account")
-}
-
-async fn profile(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    visit(&state, &headers, Page::Account(None, false))
 }
 
 #[derive(Deserialize)]

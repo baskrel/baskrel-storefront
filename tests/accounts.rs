@@ -268,6 +268,12 @@ async fn both_themes_offer_registration_without_claiming_guest_receipts() {
         )
         .await;
         assert!(signed_in(&app, cookie(&signed)).await);
+        assert_eq!(
+            visit(&app, "/account/orders", cookie(&signed), None)
+                .await
+                .status(),
+            404
+        );
         assert_eq!(visit(&app, path, cookie(&signed), None).await.status(), 404);
         let other = web::account_demo(vec![], live, false, Accounts::new(|_, _| {}));
         assert!(!signed_in(&other, cookie(&signed)).await);
@@ -277,16 +283,19 @@ async fn both_themes_offer_registration_without_claiming_guest_receipts() {
 async fn disabled_and_headless_shops_have_no_account_routes() {
     let headless = web::account_demo(vec![], false, true, Accounts::new(|_, _| {}));
     for app in [web::router(vec![]), headless] {
-        let r = app
-            .oneshot(
-                Request::get("/account")
-                    .header(header::HOST, web::ADDRESS)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(r.status(), 404);
+        for path in ["/account", "/account/orders"] {
+            let r = app
+                .clone()
+                .oneshot(
+                    Request::get(path)
+                        .header(header::HOST, web::ADDRESS)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 404);
+        }
     }
 }
 
@@ -407,18 +416,143 @@ async fn passkey_requires_verified_enrollment_and_a_fresh_assertion() {
 }
 
 async fn login(app: &Router, rx: &mpsc::Receiver<uuid::Uuid>, action: &str) -> String {
+    login_as(app, rx, action, "ali").await
+}
+async fn login_as(
+    app: &Router,
+    rx: &mpsc::Receiver<uuid::Uuid>,
+    action: &str,
+    name: &str,
+) -> String {
     let page = visit(app, "/account", "", None).await;
     let guest = cookie(&page);
     visit(
         app,
         "/account/email",
         guest,
-        Some(&format!("email=ali@example.test&action={action}")),
+        Some(&format!("email={name}@example.test&action={action}")),
     )
     .await;
     let code = rx.try_recv().unwrap();
     let result = visit(app, "/account/verify", guest, Some(&format!("code={code}"))).await;
     cookie(&result).to_owned()
+}
+async fn purchase(app: &Router, id: &str, sku: &str) {
+    let page = html(visit(app, "/", id, None).await).await;
+    let add = format!("sku={sku}&quantity=1&revision={}", revision(&page));
+    visit(app, "/cart/add", id, Some(&add)).await;
+    let checkout = html(visit(app, "/checkout", id, None).await).await;
+    let confirm = format!("revision={}&pickup=morning&account=1", revision(&checkout));
+    assert_eq!(
+        visit(app, "/checkout", id, Some(&confirm)).await.status(),
+        303
+    );
+}
+
+#[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
+async fn personal_history_survives_restart_in_both_themes() {
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let mut stale = String::new();
+    for live in [false, true] {
+        let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut products = baskrel_storefront::catalogue::import(csv).unwrap();
+        let next = db.restore(&mut products).unwrap();
+        let app = web::account_shop(products, "Shop", live, db, next, move |_, code| {
+            tx.send(code).unwrap()
+        })
+        .unwrap();
+        let action = if live { "login" } else { "register" };
+        let ali = login(&app, &rx, action).await;
+        let sam = login_as(&app, &rx, action, "sam").await;
+        if !live {
+            purchase(&app, &ali, "mug").await;
+            purchase(&app, &sam, "pack").await;
+            stale.clone_from(&ali);
+        } else {
+            assert_eq!(
+                visit(&app, "/account/orders", &stale, None).await.status(),
+                303
+            );
+        }
+        for (id, own, foreign, total) in [
+            (&ali, "#1001", "#1002", "18.00"),
+            (&sam, "#1002", "#1001", "68.00"),
+        ] {
+            for path in ["/account", "/account/orders"] {
+                let response = visit(&app, path, id, None).await;
+                assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+                let page = html(response).await;
+                assert!(page.contains(own) && !page.contains(foreign), "{page}");
+                for text in [total, "online", "Open", "<time", "Profile", "Sign out"] {
+                    assert!(page.contains(text), "{text}");
+                }
+            }
+        }
+        let search = async |query: &str| {
+            html(visit(&app, &format!("/account/orders?{query}"), &ali, None).await).await
+        };
+        let page =
+            search("q=Travel+mug&status=open&channel=online&from=2001-01-01&to=2100-01-01").await;
+        for text in [
+            "#1001",
+            "<label>Search",
+            "<label>Status",
+            "<label>Channel",
+            "<label>From",
+            "<label>Through",
+        ] {
+            assert!(page.contains(text), "{text}");
+        }
+        for query in [
+            "q=1002",
+            "q=9999",
+            "q=Daypack",
+            "status=completed",
+            "channel=counter",
+            "from=2100-01-01",
+            "to=2001-01-01",
+        ] {
+            let page = search(query).await;
+            assert!(
+                page.contains("No matching purchases.") && !page.contains("#1001"),
+                "{query}"
+            );
+        }
+        assert_eq!(
+            search("q=1002").await.replace("1002", "9999"),
+            search("q=9999").await
+        );
+        assert_eq!(
+            visit(&app, "/account/orders?from=invalid", &ali, None)
+                .await
+                .status(),
+            400
+        );
+        if live {
+            for _ in 0..6 {
+                purchase(&app, &ali, "cap").await;
+            }
+            let first = search("q=Field+cap").await;
+            assert!(first.find("#1008").unwrap() < first.find("#1007").unwrap());
+            assert!(!first.contains("#1003"));
+            let next = first
+                .split_once("href=\"/account/orders?after=")
+                .unwrap()
+                .1
+                .split('"')
+                .next()
+                .unwrap();
+            let path = format!("/account/orders?after={next}");
+            assert_eq!(visit(&app, &path, &sam, None).await.status(), 303);
+            let last = html(visit(&app, &path, &ali, None).await).await;
+            assert!(last.contains("#1003") && !last.contains("#1001") && !last.contains("#1008"));
+            visit(&app, "/account/logout", &ali, Some("")).await;
+            assert_eq!(visit(&app, &path, &ali, None).await.status(), 303);
+        }
+    }
 }
 async fn signed_in(app: &Router, id: &str) -> bool {
     html(visit(app, "/account", id, None).await)
@@ -678,6 +812,12 @@ async fn core_accepts_the_session_buyer_and_blocks_stale_devices() {
     .unwrap();
     tx.commit().await.unwrap();
     assert!(!signed_in(&app, &recovered).await);
+    assert_eq!(
+        visit(&app, "/account/orders", &recovered, None)
+            .await
+            .status(),
+        303
+    );
     assert_eq!(
         visit(&app, "/checkout", &recovered, Some(&confirm))
             .await

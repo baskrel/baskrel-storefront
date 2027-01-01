@@ -123,7 +123,11 @@ Run either command from the project root. Add `--live` to edit the theme. Note t
 2. Add a passkey with a recent WebAuthn browser and a test authenticator. Sign out, enter the same address and sign back in with that passkey in the same browser profile. In another profile, request a new email code to sign in.
 3. Sign out to end one session. Recovery requires a new email code, ends all previous sessions and removes registered passkeys. Sessions expire after eight hours.
 
-Neither mode sends email. Signing in clears the session receipt and never claims previous orders. Restarting ends all browser sessions and outstanding challenges. In `account-shop`, users, passkeys, orders and stock survive restarts. Sign back in to buy again. The profile shows the verified address, not an order history or saved addresses.
+Neither mode sends email. Signing in clears the session receipt and never claims previous guest orders. Restarting ends all browser sessions and outstanding challenges. In `account-shop`, users, passkeys, orders and stock survive restarts. Sign back in to see your purchases. **Profile** shows your verified email or passkey sign-in name, not saved addresses.
+
+**Where is my latest order?** This walkthrough requires a product in stock for online pickup. `baskrel new` starts empty by default. For a fresh sample project, use `baskrel new my-store --demo` and enter `my-store` before starting `account-shop`. Leave any existing shop’s catalogue unchanged.
+
+Place a pickup order while signed in. **My account** shows up to five open orders. **Orders** shows all your personal purchases, newest first, five per page. Search by number or purchased product name. Combine status and channel with inclusive dates in UTC. **Next page** keeps those filters. Only the latest next-page link works in that browser. **Clear filters** starts over. Open does not mean paid or ready for pickup. This preview records online purchases and does not provide a counter checkout or company and assistant controls.
 
 On registration, `web::account_shop` creates a new Core customer and account after verification. It never matches an existing customer by contact. Middleware derives `BuyerSession` from the browser session and shop. Protected requests check standing and revision with Core, and checkout checks again when saving. Recovery advances the Core revision and clears passkeys in one transaction.
 
@@ -146,7 +150,7 @@ Each account mode accepts `Host: localhost:4317` and requires `Origin: http://lo
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/account` | Show the sign-in forms or verified profile. |
+| GET | `/account` | Show the sign-in forms or verified profile and, in `account-shop`, active orders. |
 | POST | `/account/email` | Request a code with `email` and `action` (`register`, `login` or `recover`; opt-in `counter` also accepts a fictional phone in `email`). |
 | POST | `/account/verify` | Submit `code` from the requesting browser. Counter enrollment also requires `proof` from staff. |
 | POST | `/account/logout` | End the current browser session. |
@@ -154,7 +158,11 @@ Each account mode accepts `Host: localhost:4317` and requires `Origin: http://lo
 | POST | `/account/passkey/enroll`, `/account/passkey/save` | Start and complete passkey registration while signed in. |
 | POST | `/account/passkey/login`, `/account/passkey/finish` | Request a challenge by email address or passkey sign-in name and submit the signed assertion. |
 
-Keep `templates/account.html` in every theme, even when accounts are off. The shared template flags `accounts` and `signed_in` control the navigation and guest receipt invitation. Only `account.html` receives `counter` (enrollment enabled) and `email` (email or passkey sign-in name, empty for guests).
+Only `account-shop` supports `GET /account/orders`. Search with `q`, `from`, `to`, `status` and `channel`, or follow the server-issued `after` link. The disposable `account-demo` returns 404 for this route.
+
+Keep `templates/account.html` in every theme, even when accounts are off. The shared template flags `accounts` and `signed_in` control the navigation and guest receipt invitation. Only `account.html` receives `counter` (enrollment enabled) and `email` (email or passkey sign-in name, empty for guests). With `history` enabled, `orders` distinguishes the full list from the overview. Use `items` for the rows, `filters` for the current search and `next` for the continuation.
+
+When upgrading an existing account theme, merge the navigation, filters and purchase list from `templates/account.html` and the responsive rules from `assets/shop.css`. Include `src/web/accounts/history.rs` with the Rust changes and update the manifest and lockfile together.
 
 ## Local storage
 
@@ -184,7 +192,7 @@ cargo +stable test --locked --workspace
 
 After building the standalone image, run `sh tests/container.sh podman` or `sh tests/container.sh docker` to check demo stock and host validation on a temporary port.
 
-For browser checks, stop your preview and use Node.js 22+, npm and a local Chromium executable. PostgreSQL tests also require the server tools.
+For browser checks, stop your preview and use Node.js 22+, npm and a local Chromium executable. The account browser checks and PostgreSQL tests also require the PostgreSQL server tools.
 
 ```sh
 cargo +stable build --locked

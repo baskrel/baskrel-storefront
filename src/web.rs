@@ -287,28 +287,16 @@ fn current(headers: &HeaderMap, store: &Store) -> Result<Uuid, Error> {
 fn visit(state: &Shared, headers: &HeaderMap, page: Page) -> Response {
     let mut store = state.lock().unwrap();
     let id = current(headers, &store).unwrap_or_else(|_| Uuid::new_v4());
-    let page = if matches!(page, Page::Account(..)) {
-        let email = store
-            .browsers
-            .get(&id)
-            .and_then(|session| session.buyer)
-            .and_then(|buyer| store.accounts.as_ref()?.email(buyer));
-        Page::Account(
-            email,
-            store
-                .accounts
-                .as_ref()
-                .is_some_and(accounts::Accounts::counter_enabled),
-        )
-    } else {
-        page
-    };
+    render(&mut store, id, page)
+}
+
+fn render(store: &mut Store, id: Uuid, page: Page) -> Response {
     let Store {
         browsers,
         views,
         shop,
         ..
-    } = &mut *store;
+    } = store;
     let session = browsers.entry(id).or_default();
     match pages::render(views, page, shop, session) {
         Ok((status, html)) => {
