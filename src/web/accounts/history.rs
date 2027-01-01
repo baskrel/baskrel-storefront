@@ -168,6 +168,11 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
         }
     }
     let history = store.database.is_some();
+    let reviewer = store
+        .browsers
+        .get(&id)
+        .and_then(|s| s.company)
+        .is_some_and(|c| c.reviewer);
     let counter = store
         .accounts
         .as_ref()
@@ -175,6 +180,8 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
     render(
         &mut store,
         id,
-        Page::Account(context! {email,counter,history,orders,filters,items,next,companies}),
+        Page::Account(
+            context! {email,counter,history,orders,filters,items,next,companies,reviewer},
+        ),
     )
 }

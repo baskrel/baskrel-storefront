@@ -7,6 +7,7 @@ use sqlx::Connection;
 pub(crate) struct Selection {
     pub id: u64,
     pub member: u64,
+    pub reviewer: bool,
     pub purchase: Option<Purchase>,
 }
 
@@ -45,15 +46,16 @@ pub(crate) fn choices(db: &Database, buyer: Buyer) -> Result<Vec<Selection>, Sta
             .fetch_one(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
-            if snapshot.company.company.standing != Standing::Active
-                || !snapshot.memberships.iter().any(|m| {
-                    m.membership_id == membership.membership_id
-                        && m.buyer_person == person
-                        && companies::membership_active(m, now)
-                })
-            {
+            if snapshot.company.company.standing != Standing::Active {
                 continue;
             }
+            let Some(active) = snapshot.memberships.iter().find(|m| {
+                m.membership_id == membership.membership_id
+                    && m.buyer_person == person
+                    && companies::membership_active(m, now)
+            }) else {
+                continue;
+            };
             let purchase = snapshot
                 .with_directory(now, |d| {
                     d.purchase(
@@ -65,6 +67,9 @@ pub(crate) fn choices(db: &Database, buyer: Buyer) -> Result<Vec<Selection>, Sta
             choices.push(Selection {
                 id,
                 member: membership.membership_id,
+                reviewer: active
+                    .permissions
+                    .contains(&baskrel_companies::Permission::ViewCompanyOrders),
                 purchase,
             });
         }

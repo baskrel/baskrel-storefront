@@ -94,8 +94,11 @@ impl Session {
         self.revision = Uuid::new_v4();
     }
     pub fn context(&self, buyer: BuyerSession) -> baskrel_orders_postgres::BuyerContext {
-        self.company
-            .map_or_else(|| buyer.into(), |c| buyer.company(c.id, c.member))
+        match self.company {
+            Some(c) if c.reviewer => buyer.company_orders(c.id, c.member),
+            Some(c) => buyer.company(c.id, c.member),
+            None => buyer.into(),
+        }
     }
     pub fn change(&mut self, shop: &Shop, form: Change, action: Action) -> Result<(), Error> {
         if self.revision != form.revision {

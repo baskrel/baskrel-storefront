@@ -151,7 +151,7 @@ There is no update command and no automatic merge. Take these steps in order and
 
    Copy `templates/account.html` from the fresh shop if missing. The binary embeds it even when accounts are disabled. If it already exists, merge the order navigation, filters and purchase list. Merge the responsive list and card styles from `assets/shop.css` and the optional account links from the base and receipt templates. Preserve your own theme. Include `src/web/accounts/history.rs` in the shared source changes.
 
-   Include `src/web/accounts/companies.rs` even when companies are disabled. Merge the company selector in `templates/account.html` and the company label in `templates/base.html`. Before enabling company shopping, review “Shop for a company” in [the README](README.md).
+   Include `src/web/accounts/companies.rs` even when companies are disabled. Merge the company selector and `reviewer` notice in `templates/account.html` and the company label in `templates/base.html`. Before starting `account-shop --companies`, review “Shop for a company” in [the README](README.md). Back up existing company data before migration 0002. Grant `ViewCompanyOrders` only to designated reviewers.
 
    Keep `templates/purchase.html` even if accounts are disabled. Include `src/web/accounts/purchase.rs` and merge the number links and receipt styles. Keep the orders adapter’s buyers and payments features for reading recorded changes. The local checkout does not collect payments. In the PostgreSQL account preview, open a signed-in purchase from Orders, check the timeline, then switch contexts or sign out and verify the link no longer opens.
 

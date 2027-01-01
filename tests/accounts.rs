@@ -948,6 +948,55 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
             .await
             .contains("#1004")
     );
+    // Sam's first membership has ended. Only a reviewer can still find that sale.
+    let review = async |conn: &mut sqlx::PgConnection, revision, permissions: &[Permission]| {
+        let mut tx = conn.begin().await.unwrap();
+        companies::update_membership(
+            &mut tx,
+            store,
+            11,
+            revision,
+            permissions,
+            validity,
+            7,
+            10 + revision as i64,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    review(&mut conn, 1, &[Permission::ViewCompanyOrders]).await;
+    switch(1).await;
+    let page = html(visit(&app, "/account/orders", &ali, None).await).await;
+    assert!(page.contains("All company orders"));
+    assert!(page.contains("#1002") && page.contains("#1004"));
+    assert!(!page.contains("#1001") && !page.contains("#1003"));
+    let former = "/account/orders/1004";
+    assert_eq!(visit(&app, former, &ali, None).await.status(), 200);
+    for path in [
+        "/account/orders/1001",
+        "/account/orders/1003",
+        "/account/orders/9999",
+    ] {
+        let response = visit(&app, path, &ali, None).await;
+        assert_eq!(response.status(), 404);
+        assert_eq!(html(response).await, "");
+    }
+    let search = "/account/orders?q=1004";
+    assert!(
+        html(visit(&app, search, &ali, None).await)
+            .await
+            .contains("#1004")
+    );
+    review(&mut conn, 2, &[Permission::Buy, Permission::ManageMembers]).await;
+    let revoked = visit(&app, former, &ali, None).await;
+    assert_eq!(revoked.status(), 404);
+    assert_eq!(html(revoked).await, "");
+    assert!(
+        !html(visit(&app, search, &ali, None).await)
+            .await
+            .contains("#1004")
+    );
     for (company, number, total) in [(0, 1001, "18.00"), (1, 1002, "23.40"), (2, 1003, "20.80")] {
         switch(company).await;
         let page = html(visit(&app, "/account/orders", &ali, None).await).await;

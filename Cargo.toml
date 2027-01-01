@@ -8,15 +8,15 @@ description = "A local Rust storefront with a WooCommerce CSV demo catalogue"
 repository = "https://github.com/baskrel/baskrel-storefront"
 
 [dependencies]
-baskrel-cart = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
-baskrel-catalog = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
-baskrel-companies = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
-baskrel-companies-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
-baskrel-customer-accounts-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
-baskrel-orders = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
-baskrel-orders-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed", features = ["buyers", "payments"] }
-baskrel-tax = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
-baskrel-values = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
+baskrel-cart = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
+baskrel-catalog = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
+baskrel-companies = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
+baskrel-companies-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
+baskrel-customer-accounts-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
+baskrel-orders = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
+baskrel-orders-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303", features = ["buyers", "payments"] }
+baskrel-tax = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
+baskrel-values = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
 webauthn-rs = { version = "0.6.3", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
@@ -33,7 +33,7 @@ tempfile = "3"
 sha2 = "0.10"
 
 [dev-dependencies]
-baskrel-payments-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "6f841dc137b9ea1c535656af6aae7775b6be83ed" }
+baskrel-payments-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "fafc210983425475928720c49d73fd80fe7da303" }
 tokio = { version = "1", features = ["test-util"] }
 webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
 tower = { version = "0.5", features = ["util"] }

@@ -16,6 +16,7 @@
     </label>
     <button>Switch</button>
   </form>
+  {% if reviewer %}<p>All company orders · Company {{ company }}</p>{% endif %}
   {% if history_only %}<p>You can view past purchases. Shopping is unavailable for this company.</p>{% endif %}
   {% endif %}
   <nav aria-label="My account">
