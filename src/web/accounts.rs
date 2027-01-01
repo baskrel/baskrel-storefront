@@ -138,6 +138,13 @@ struct Email {
     action: String,
 }
 
+pub(super) fn fictional(email: &str) -> bool {
+    email.strip_suffix("@example.test").is_some_and(|name| {
+        (1..=64).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 async fn email(
     State(state): State<Shared>,
     headers: HeaderMap,
@@ -155,12 +162,7 @@ async fn email(
         && email
             .strip_prefix("+120255501")
             .is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()));
-    if !sms
-        && !email.strip_suffix("@example.test").is_some_and(|name| {
-            (1..=64).contains(&name.len())
-                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-    {
+    if !sms && !fictional(&email) {
         return Err(StatusCode::BAD_REQUEST);
     }
     let expected = if counter {

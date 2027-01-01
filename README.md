@@ -101,10 +101,10 @@ For a native demo run `baskrel new sample --demo`, then `cd sample` and `baskrel
 See [how the sample becomes a pickup catalogue](fixtures/README.md) for variation handling, prices and simulated inventory. In a fresh demo, try this checkout.
 
 1. Filter by Accessories and add one Beanie to the cart. Check [stock](http://127.0.0.1:4317/stock?sku=woo-beanie). A fresh demo has three units, two available online and one held for walk-ins.
-2. Choose a pickup window and place a demo order. The server rechecks availability. Stock drops to two units with one online. No payment or actual pickup takes place.
+2. Choose a pickup window. For PostgreSQL guest checkout, enter a fictional address such as `guest@example.test`. Place a demo order. The server rechecks availability. Stock drops to two units with one online. No payment or actual pickup takes place.
 3. Compare [the catalogue API](http://127.0.0.1:4317/products.json) with the [optional read-only MCP connector](mcp/README.md). Prices use integer cents. The core shop works without Node.js or browser JavaScript.
 
-Submitting the same cart revision and pickup window again returns the same receipt. Only the latest receipt is available in that browser session. Guest retries and receipt access require the same guest session. In `account-shop`, signed-in purchases also require the same store, account and account revision. If saving fails, the cart stays intact. Review it before retrying.
+Submitting the same cart revision, pickup window, guest email and tracking choice again returns the same receipt without resending a link. Only the latest receipt is available in that browser session. Guest retries and receipt access require the same guest session. In `account-shop`, signed-in purchases also require the same store, account and account revision. If saving fails, the cart stays intact. Review it before retrying.
 
 Only `account-shop` installs authentication middleware that supplies a trusted Core `BuyerSession` request extension on both confirmation and receipt requests. The disposable `account-demo` signs users in for the profile and passkey flows, but checkout still records guest purchases and receipts. Never build it from form fields. Only PostgreSQL-backed checkout checks the account and revision with Core before accepting a purchase. If verification fails, checkout stops rather than falling back to guest checkout.
 
@@ -123,7 +123,7 @@ Run either command from the project root. Add `--live` to edit the theme. Note t
 2. Add a passkey with a recent WebAuthn browser and a test authenticator. Sign out, enter the same address and sign back in with that passkey in the same browser profile. In another profile, request a new email code to sign in.
 3. Sign out to end one session. Recovery requires a new email code, ends all previous sessions and removes registered passkeys. Sessions expire after eight hours.
 
-Neither mode sends email. Signing in clears the session receipt and never claims previous guest orders. Restarting ends all browser sessions and outstanding challenges. In `account-shop`, users, passkeys, orders and stock survive restarts. Sign back in to see your purchases. **Profile** shows your verified email or passkey sign-in name, not saved addresses.
+Neither mode sends email. Signing in clears the session receipt and never claims previous guest orders. Restarting ends all browser sessions and account challenges. In `account-shop`, users, passkeys, orders, guest tracking deadlines and stock survive restarts. Sign back in to see your purchases. **Profile** shows your verified email or passkey sign-in name, not saved addresses.
 
 **Where is my latest order?** This walkthrough requires a product in stock for online pickup. `baskrel new` starts empty by default. For a fresh sample project, use `baskrel new my-store --demo` and enter `my-store` before starting `account-shop`. Leave any existing shop’s catalogue unchanged.
 
@@ -137,7 +137,7 @@ The application owns delivery, passkey verification, credentials and sessions. `
 
 The stock CLI previews have no register or staff approval service. To exercise the integration with fictional data, run `cargo +stable test --locked --test accounts counter_sms -- --ignored`. The test supplies a local inbox and a fixture representing two published counter sales and one guest order.
 
-1. Use Core’s cashier-selected customer workflow. Don’t request a code, send a message or require an account at checkout. Keep the store-local customer ID on the trusted server.
+1. Use [Core’s cashier-selected customer workflow](https://github.com/baskrel/baskrel/blob/cade1bed2f93679ea1199a8e04d34ecd4c95535d/docs/pages/how-to/selling/pos.md). Don’t request a code, send a message or require an account at checkout. Keep the store-local customer ID on the trusted server. The test fixture stands in for Core’s [sale completion](https://github.com/baskrel/baskrel/blob/cade1bed2f93679ea1199a8e04d34ecd4c95535d/crates/baskrel-pos-postgres/src/checkout.rs) and [buyer publication](https://github.com/baskrel/baskrel/blob/cade1bed2f93679ea1199a8e04d34ecd4c95535d/crates/baskrel-pos-postgres/src/customers.rs); do not copy its SQL into a register.
 2. Create a mutable `Accounts` instance with your local delivery double. Call `let staff = accounts.enable_counter_access(&db);` before passing `accounts` to `web::account_shop_with_accounts` with that same database. Keep the returned `CounterStaff` handle private. Only authorized staff who independently verified the buyer, for example against private receipt evidence, should call `staff.approve(customer, contact)`. Give the one-time approval to the buyer separately, never through the contact inbox. Don’t accept an ID or an order number alone as proof.
 3. On My account, request a code for the recorded fictional address or phone (`+12025550100`–`+12025550199`). The delivery double receives the destination and code. Submit the code and staff approval in the requesting browser. Each expires after ten minutes. If an attempt fails, request fresh codes. Restarting discards outstanding approvals.
 4. Save the displayed `counter-…` sign-in name and add a passkey. Sign back in with that name and passkey, not by email or SMS. If you lose the passkey, contact staff. Repeating enrollment creates a separate account for the same customer and leaves the first account active. Arrange to block a lost account separately.
@@ -163,6 +163,18 @@ Only `account-shop` supports `GET /account/orders`. Search with `q`, `from`, `to
 Keep `templates/account.html` in every theme, even when accounts are off. The shared template flags `accounts` and `signed_in` control the navigation and guest receipt invitation. Only `account.html` receives `counter` (enrollment enabled) and `email` (email or passkey sign-in name, empty for guests). With `history` enabled, `orders` distinguishes the full list from the overview. Use `items` for the rows, `filters` for the current search and `next` for the continuation.
 
 When upgrading an existing account theme, merge the navigation, filters and purchase list from `templates/account.html` and the responsive rules from `assets/shop.css`. Include `src/web/accounts/history.rs` with the Rust changes and update the manifest and lockfile together.
+
+### Try private guest tracking
+
+Guest email is saved with the order in PostgreSQL. Memory demos need no email. Only `account-shop` offers tracking out of the box. Stay signed out, use `ali@example.test` and select **Send a private tracking link**. Open the URL in `ali@example.test.guest` in the temporary inbox. For replacement, open `ali@example.test.verify` and confirm. These files hold the latest message of each kind and disappear when the preview stops. Keep the inbox private.
+
+To use another local delivery double, attach `axum::Extension(web::GuestDelivery::new(Default::default(), callback))` to the PostgreSQL shop router with `.layer(...)`. The callback receives the original fictional address and a private URL after commit. Never log either. Pass `baskrel_orders_postgres::guest::Lifetime` with a positive day count to change the 30-day default. See the [disposable checkout test](tests/storefront.rs).
+
+The latest receipt still opens in the original browser. Anyone with the link can see only this purchase’s original items, totals, payment progress, status and shipment count. The code after `#` stays out of HTTP request URLs. Without JavaScript, paste it into **Private code**. Never log request bodies.
+
+To replace an expired link, open it and enter the original email. Confirm the latest verification message within 15 minutes. A new link goes to the original mailbox and the old one stops working. Erasure revokes links and pending verification. Registration does not claim guest orders. Older binaries reject Core orders migration `0025`. When restoring a backup, revoke restored links and proofs before allowing reads.
+
+When updating a theme, copy the `guest` section of [checkout.html](templates/checkout.html) into the checkout form. Keep `email` required only for guests in PostgreSQL and render the optional `tracking` checkbox only when enabled. A missing or invalid guest email returns 400. Retries ignore email case and surrounding whitespace. A different valid normalized address or a change to the tracking choice makes the retry stale (409).
 
 ## Local storage
 
@@ -201,7 +213,7 @@ export SITE_CHROMIUM=/path/to/chromium
 node tests/browser.cjs
 node tests/accounts.cjs
 node tests/dev.cjs
-cargo +stable test --locked --lib --test commands --test database --test accounts -- --ignored
+cargo +stable test --locked --lib --test commands --test database --test accounts --test storefront -- --ignored
 ```
 
 The original code is [MIT licensed](LICENSE). Keep the [WooCommerce license and notices](fixtures/LICENSE-WooCommerce.txt) with the sample.

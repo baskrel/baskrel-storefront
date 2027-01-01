@@ -111,6 +111,161 @@ async fn visit(app: &Router) -> (String, String) {
 }
 
 #[tokio::test]
+#[ignore = "uses disposable PostgreSQL"]
+async fn guest_checkout_needs_email_and_tracking_is_optional() {
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    let app = web::configured(
+        catalogue::import(csv).unwrap(),
+        "Local",
+        false,
+        false,
+        Some(db),
+        1001,
+    );
+    let (cookie, start) = visit(&app).await;
+    let add = format!("revision={start}&sku=mug&quantity=1");
+    request(&app, "/cart/add", &cookie, Some(&add)).await;
+    let token = revision(request(&app, "/checkout", &cookie, None).await).await;
+    let form = format!("revision={token}&pickup=morning");
+    assert_eq!(
+        request(&app, "/checkout", &cookie, Some(&form))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let form = format!("{form}&email=guest%40example.org");
+    assert_eq!(
+        request(&app, "/checkout", &cookie, Some(&form))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        request(&app, "/orders/1001", &cookie, None).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, "/orders/1001", "", None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+#[ignore = "uses disposable PostgreSQL"]
+async fn private_links_use_fragments_and_do_not_transfer_the_browser_receipt() {
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    let (send, mail) = std::sync::mpsc::channel();
+    let delivery = web::GuestDelivery::new(Default::default(), move |address, url| {
+        assert_eq!(address, "guest@example.test");
+        send.send(url.to_owned()).unwrap();
+    });
+    let app = web::configured(
+        catalogue::import(csv).unwrap(),
+        "Local",
+        false,
+        false,
+        Some(db),
+        1001,
+    )
+    .layer(axum::Extension(delivery));
+    let (cookie, start) = visit(&app).await;
+    request(
+        &app,
+        "/cart/add",
+        &cookie,
+        Some(&format!("revision={start}&sku=mug&quantity=1")),
+    )
+    .await;
+    let token = revision(request(&app, "/checkout", &cookie, None).await).await;
+    let form = format!("revision={token}&pickup=morning&email=guest%40example.test&tracking=true");
+    for _ in 0..2 {
+        assert_eq!(
+            request(&app, "/checkout", &cookie, Some(&form))
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+    }
+    let url = mail.try_recv().unwrap();
+    for changed in [
+        form.replace("guest%40", "other%40"),
+        form.replace("tracking=true", "tracking=false"),
+    ] {
+        assert_eq!(
+            request(&app, "/checkout", &cookie, Some(&changed))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+    }
+    assert!(mail.try_recv().is_err());
+    let (path, secret) = url.split_once('#').unwrap();
+    assert_eq!(path, "http://127.0.0.1:4317/guest/1001");
+    let landing = request(&app, "/guest/1001", "", None).await;
+    assert_eq!(landing.headers()[header::REFERRER_POLICY], "same-origin");
+    let landing =
+        String::from_utf8(to_bytes(landing.into_body(), 65536).await.unwrap().to_vec()).unwrap();
+    assert!(!landing.contains(secret) && !landing.contains("Travel mug"));
+    assert_eq!(
+        request(&app, "/orders/1001", "", None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let track = format!("secret={secret}");
+    let response = request(&app, "/guest/1001", "", Some(&track)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let html = String::from_utf8(
+        to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("Travel mug") && html.contains("$18.00"));
+    assert!(!html.contains(secret) && !html.contains("example.test"));
+    let recovery = "/guest/1001/recover";
+    for address in ["other", "guest"] {
+        assert_eq!(
+            request(
+                &app,
+                recovery,
+                "",
+                Some(&format!("email={address}%40example.test"))
+            )
+            .await
+            .status(),
+            StatusCode::ACCEPTED
+        );
+    }
+    let proof = mail.try_recv().unwrap();
+    assert!(mail.try_recv().is_err());
+    let (path, proof) = proof.split_once('#').unwrap();
+    assert!(path.ends_with("/guest/1001/replace"));
+    assert_eq!(
+        request(
+            &app,
+            "/guest/1001/replace",
+            "",
+            Some(&format!("secret={proof}"))
+        )
+        .await
+        .status(),
+        StatusCode::ACCEPTED
+    );
+    assert!(mail.try_recv().is_ok());
+    assert_eq!(
+        request(&app, "/guest/1001", "", Some(&track))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn checkout_from_a_previous_run_cannot_confirm_an_unrelated_new_cart() {
     let old = demo();
     let (first, start) = visit(&old).await;

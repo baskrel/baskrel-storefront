@@ -51,7 +51,7 @@ pub enum Page {
     Catalogue(Search),
     Product(String),
     Cart,
-    Checkout,
+    Checkout { guest: bool, tracking: bool },
     Receipt(u64, Option<baskrel_orders_postgres::BuyerSession>),
 }
 
@@ -133,8 +133,10 @@ pub fn render(
             )
         }
         Page::Cart => ("cart.html", shared),
-        Page::Checkout if cart.lines.is_empty() => return Err(Error::EmptyCart),
-        Page::Checkout => ("checkout.html", shared),
+        Page::Checkout { .. } if cart.lines.is_empty() => return Err(Error::EmptyCart),
+        Page::Checkout { guest, tracking } => {
+            ("checkout.html", context! {guest,tracking, ..shared})
+        }
         Page::Receipt(number, buyer) => {
             let order = session
                 .receipt

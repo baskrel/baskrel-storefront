@@ -8,6 +8,14 @@
   {% if cart.available %}
   <form method="post" action="/checkout">
     <input type="hidden" name="revision" value="{{ revision }}">
+    {% if guest %}
+    <label>Guest email <input type="email" name="email" required maxlength="254" placeholder="guest@example.test"></label>
+    <p class="muted">Use a fictional address for this local order.</p>
+    {% if tracking %}
+    <label><input type="checkbox" name="tracking" value="true"> Send a private tracking link for this order</label>
+    <p>For tracking use an address like ali@example.test (letters, numbers and hyphens only before @example.test).</p>
+    {% endif %}
+    {% endif %}
     <fieldset>
       <legend>Pickup window</legend>
       <label><input type="radio" name="pickup" value="morning" required checked> Morning</label>

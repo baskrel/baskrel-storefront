@@ -22,6 +22,7 @@ impl Cart {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
+    InvalidEmail,
     Stale,
     EmptyCart,
     UnknownItem,

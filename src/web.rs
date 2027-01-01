@@ -22,6 +22,8 @@ use uuid::Uuid;
 
 pub const ADDRESS: &str = "127.0.0.1:4317";
 pub mod accounts;
+mod guest;
+pub use guest::GuestDelivery;
 type Shared = Arc<Mutex<Store>>;
 
 struct Store {
@@ -148,6 +150,7 @@ fn build(
             app = app.merge(accounts::routes());
         }
         app = app
+            .merge(guest::routes())
             .route("/", get(catalogue))
             .route("/products/{sku}", get(product))
             .route("/cart", get(cart))
@@ -205,7 +208,7 @@ async fn local_only(
     accounts: bool,
 ) -> Result<Response, StatusCode> {
     let headers = request.headers();
-    let host = if accounts { "localhost:4317" } else { ADDRESS };
+    let host = local_host(accounts);
     let origin = format!("http://{host}");
     if !headers.get(header::HOST).is_some_and(|value| value == host)
         || headers
@@ -215,18 +218,28 @@ async fn local_only(
     {
         return Err(StatusCode::FORBIDDEN);
     }
+    let private = request.uri().path().starts_with("/guest/");
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     let base = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
-    let policy = if dev || accounts {
+    let policy = if private {
+        // Keep the Origin header on same-site form submissions. The secret
+        // lives only in the fragment and the POST body, never the referrer.
+        headers.insert(header::REFERRER_POLICY, "same-origin".parse().unwrap());
+        format!("{base}; script-src 'self'")
+    } else if dev || accounts {
         format!("{base}; script-src 'self'; connect-src 'self'")
     } else {
         base.to_owned()
     };
     headers.insert(header::CONTENT_SECURITY_POLICY, policy.parse().unwrap());
     Ok(response)
+}
+
+fn local_host(accounts: bool) -> &'static str {
+    if accounts { "localhost:4317" } else { ADDRESS }
 }
 
 async fn products_json(State(state): State<Shared>) -> Response {
@@ -328,8 +341,21 @@ async fn cart(State(state): State<Shared>, headers: HeaderMap) -> Response {
     visit(&state, &headers, Page::Cart)
 }
 
-async fn checkout(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    visit(&state, &headers, Page::Checkout)
+async fn checkout(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    buyer: Option<axum::Extension<baskrel_orders_postgres::BuyerSession>>,
+    delivery: Option<axum::Extension<GuestDelivery>>,
+) -> Response {
+    let guest = buyer.is_none() && state.lock().unwrap().database.is_some();
+    visit(
+        &state,
+        &headers,
+        Page::Checkout {
+            guest,
+            tracking: delivery.is_some(),
+        },
+    )
 }
 
 async fn receipt(
@@ -344,6 +370,10 @@ async fn receipt(
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            Self::InvalidEmail => (
+                StatusCode::BAD_REQUEST,
+                "Enter a valid guest email address.",
+            ),
             Self::InvalidQuantity | Self::Overflow => (
                 StatusCode::BAD_REQUEST,
                 "Choose a smaller, positive quantity.",
@@ -401,6 +431,7 @@ async fn confirm(
     State(state): State<Shared>,
     headers: HeaderMap,
     buyer: Option<axum::Extension<baskrel_orders_postgres::BuyerSession>>,
+    delivery: Option<axum::Extension<GuestDelivery>>,
     Form(form): Form<Confirmation>,
 ) -> Result<Redirect, Error> {
     let mut store = state.lock().unwrap();
@@ -414,6 +445,35 @@ async fn confirm(
     } = &mut *store;
     let expected = *next_order;
     let buyer = buyer.map(|s| s.0);
+    let lifetime = if form.tracking {
+        Some(
+            delivery
+                .as_ref()
+                .filter(|_| buyer.is_none() && database.is_some())
+                .ok_or(Error::Stale)?
+                .0
+                .lifetime,
+        )
+    } else {
+        None
+    };
+    let mut message = None;
+    if lifetime.is_some() && !accounts::fictional(&form.email.trim().to_ascii_lowercase()) {
+        return Err(Error::InvalidEmail);
+    }
+    let contact = if buyer.is_none() && database.is_some() {
+        Some(
+            baskrel_values::ContactDetails {
+                email: form.email.clone(),
+                name: None,
+                phone: None,
+            }
+            .normalized()
+            .map_err(|_| Error::InvalidEmail)?,
+        )
+    } else {
+        None
+    };
     let pickup = match form.pickup {
         crate::session::Pickup::Morning => "morning",
         crate::session::Pickup::Afternoon => "afternoon",
@@ -424,13 +484,20 @@ async fn confirm(
             .unwrap()
             .confirm(shop, form, next_order, buyer, |quote| {
                 if let Some(db) = database {
-                    db.record_for(expected, pickup, quote, buyer)
-                        .map_err(|error| {
-                            eprintln!("Order storage failed: {error}");
-                            Error::Storage
-                        })?;
+                    message = match contact {
+                        Some(contact) => {
+                            db.record_guest(expected, pickup, quote, contact, lifetime)
+                        }
+                        None => db.record_for(expected, pickup, quote, buyer).map(|_| None),
+                    }
+                    .map_err(|_| Error::Storage)?;
                 }
                 Ok(())
             })?;
+    let host = local_host(store.accounts.is_some());
+    drop(store);
+    if let (Some(config), Some(link)) = (delivery, message) {
+        config.send(host, number, "", link);
+    }
     Ok(Redirect::to(&format!("/orders/{number}")))
 }
