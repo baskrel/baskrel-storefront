@@ -4,7 +4,7 @@ use webauthn_rs::prelude::*;
 const DENIED: StatusCode = StatusCode::FORBIDDEN;
 
 pub(super) struct Keys {
-    rp: Webauthn,
+    pub(super) rp: Webauthn,
     pub(super) registered: HashMap<u64, Vec<Passkey>>,
     enrollments: HashMap<Uuid, (Instant, PasskeyRegistration)>,
     assertions: HashMap<Uuid, (Instant, Buyer, PasskeyAuthentication)>,

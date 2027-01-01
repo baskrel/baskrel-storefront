@@ -9,7 +9,8 @@ fn account_demo_rejects_external_catalogues() {
     let result = run(root.path(), &["account-shop", "--live", "--companies"]);
     assert!(!result.status.success());
     assert!(
-        String::from_utf8_lossy(&result.stderr).contains("account-shop [--companies] [--live]")
+        String::from_utf8_lossy(&result.stderr)
+            .contains("account-shop [--companies] [--assistants] [--live]")
     );
 }
 use std::{

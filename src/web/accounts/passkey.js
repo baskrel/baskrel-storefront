@@ -27,3 +27,17 @@ document.querySelector("[data-passkey]").addEventListener("click", async event =
     status.textContent = "Passkey unavailable. Check your sign-in name or ask staff for help.";
   }
 });
+
+for (const button of document.querySelectorAll("[data-scope]")) {
+  button.addEventListener("click", async () => {
+    try {
+      const {scope, revision} = button.dataset;
+      const options = await (await post("assistant", {scope, revision})).json();
+      const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey);
+      await post("approve", await navigator.credentials.get({publicKey}));
+      location.reload();
+    } catch {
+      document.querySelector("#passkey-status").textContent = "Could not connect. Check your passkey and reload this page.";
+    }
+  });
+}

@@ -1,6 +1,7 @@
 //! Local identity provider for disposable and PostgreSQL previews.
 use super::*;
 use tokio::time::{Duration, Instant};
+mod assistants;
 mod companies;
 mod history;
 pub(crate) use companies::{Selection, choices};
@@ -62,6 +63,7 @@ impl CounterStaff {
 
 type Delivery = Box<dyn Fn(&str, Uuid) + Send + Sync>;
 pub struct Accounts {
+    assistants: Option<assistants::Client>,
     staff: Option<CounterStaff>,
     database: Option<Arc<Database>>,
     standing: Box<dyn Fn(Buyer) -> bool + Send + Sync>,
@@ -74,6 +76,7 @@ pub struct Accounts {
 impl Accounts {
     pub fn new(deliver: impl Fn(&str, Uuid) + Send + Sync + 'static) -> Self {
         Self {
+            assistants: None,
             staff: None,
             database: None,
             standing: Box::new(|_| true),
@@ -123,6 +126,7 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/account/orders", get(history::orders))
         .route("/account/orders/{id}", get(purchase::show))
         .merge(passkeys::routes())
+        .merge(assistants::routes())
         .route("/account/email", post(email))
         .route("/account/verify", post(verify))
         .route("/account/logout", post(logout))

@@ -151,12 +151,15 @@ async fn run() -> Result<(), String> {
             let companies =
                 op == "account-shop" && rest.first().is_some_and(|arg| arg == "--companies");
             let rest = if companies { &rest[1..] } else { rest };
+            let assistants =
+                op == "account-shop" && rest.first().is_some_and(|arg| arg == "--assistants");
+            let rest = if assistants { &rest[1..] } else { rest };
             let live = match rest {
                 [] => false,
                 [flag] if flag == "--live" => true,
                 _ => {
                     let mode = if op == "account-shop" {
-                        "account-shop [--companies]"
+                        "account-shop [--companies] [--assistants]"
                     } else {
                         "account-demo"
                     };
@@ -182,6 +185,7 @@ async fn run() -> Result<(), String> {
             let inbox = std::sync::Arc::new(tempfile::tempdir().map_err(|e| e.to_string())?);
             let tracking = web::GuestDelivery::inbox(inbox.clone());
             println!("Demo inbox: {}", inbox.path().display());
+            let files = inbox.clone();
             let deliver = move |email: &str, code: uuid::Uuid| {
                 if fs::write(inbox.path().join(email), code.to_string()).is_err() {
                     eprintln!("Could not write the demo inbox.")
@@ -199,9 +203,20 @@ async fn run() -> Result<(), String> {
                     db.enable_companies()?;
                 }
                 let next = db.restore(&mut products)?;
+                let mut accounts = baskrel_storefront::accounts::Accounts::new(deliver);
+                if assistants {
+                    accounts.enable_assistants(&db, files)?;
+                }
                 (
-                    web::account_shop(products, &project.name, live, db, next, deliver)?
-                        .layer(axum::Extension(tracking)),
+                    web::account_shop_with_accounts(
+                        products,
+                        &project.name,
+                        live,
+                        db,
+                        next,
+                        accounts,
+                    )?
+                    .layer(axum::Extension(tracking)),
                     "PostgreSQL account shop",
                 )
             } else {

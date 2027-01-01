@@ -464,6 +464,12 @@ async fn personal_history_survives_restart_in_both_themes() {
             tx.send(code).unwrap()
         })
         .unwrap();
+        assert_eq!(
+            tool(&app, "invalid", serde_json::json!({"tool":"discover"}))
+                .await
+                .status(),
+            404
+        );
         let action = if live { "login" } else { "register" };
         let ali = login(&app, &rx, action).await;
         let sam = login_as(&app, &rx, action, "sam").await;
@@ -497,6 +503,7 @@ async fn personal_history_survives_restart_in_both_themes() {
                 assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
                 let page = html(response).await;
                 assert!(page.contains(own) && !page.contains(foreign), "{page}");
+                assert!(!page.contains("Connected assistants"));
                 assert!(page.contains(&format!("href=\"/account/orders/{}\"", &own[1..])));
                 for text in [total, "online", "Open", "<time", "Profile", "Sign out"] {
                     assert!(page.contains(text), "{text}");
@@ -778,13 +785,16 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
     let store = db.core_store_id();
     let mut conn = db.connect().await.unwrap();
     let (send, inbox) = mpsc::channel();
-    let app = web::account_shop(
+    let files = std::sync::Arc::new(tempfile::tempdir().unwrap());
+    let mut accounts = Accounts::new(move |_, code| send.send(code).unwrap());
+    accounts.enable_assistants(&db, files.clone()).unwrap();
+    let app = web::account_shop_with_accounts(
         baskrel_storefront::catalogue::import(csv).unwrap(),
         "Shop",
         false,
         db,
         1001,
-        move |_, code| send.send(code).unwrap(),
+        accounts,
     )
     .unwrap();
     let ali = login(&app, &inbox, "register").await;
@@ -988,7 +998,68 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
             .await
             .contains("#1004")
     );
+    use serde_json::json;
+    use webauthn_authenticator_rs::{prelude::*, softpasskey::SoftPasskey};
+    let mut key = SoftPasskey::new(true);
+    let origin = Url::parse("http://localhost:4317").unwrap();
+    let challenge = html(ceremony(&app, &ali, "enroll", json!({})).await).await;
+    let registration = key
+        .do_registration(origin.clone(), serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    assert_eq!(
+        ceremony(&app, &ali, "save", json!(registration))
+            .await
+            .status(),
+        204
+    );
+    let page = html(visit(&app, "/account", &ali, None).await).await;
+    assert!(page.contains("company.orders.read"));
+    let mut tokens = vec![];
+    for scope in ["orders.read", "company.orders.read"] {
+        let challenge = html(
+            ceremony(
+                &app,
+                &ali,
+                "assistant",
+                json!({"scope":scope,"revision":revision(&page)}),
+            )
+            .await,
+        )
+        .await;
+        let assertion = key
+            .do_authentication(origin.clone(), serde_json::from_str(&challenge).unwrap())
+            .unwrap();
+        let grant = html(ceremony(&app, &ali, "approve", json!(assertion)).await).await;
+        let token =
+            std::fs::read_to_string(files.path().join(format!("assistant-{grant}"))).unwrap();
+        let data = html(tool(&app, &token, json!({"tool":"list"})).await).await;
+        let page: serde_json::Value = serde_json::from_str(&data).unwrap();
+        let ids: Vec<_> = page["orders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_i64().unwrap())
+            .collect();
+        if scope == "company.orders.read" {
+            assert_eq!(ids, [1004, 1002]);
+        } else {
+            assert_eq!(ids, [1002]);
+        }
+        tokens.push(token);
+    }
     review(&mut conn, 2, &[Permission::Buy, Permission::ManageMembers]).await;
+    assert_eq!(
+        tool(&app, &tokens[1], json!({"tool":"discover"}))
+            .await
+            .status(),
+        403
+    );
+    assert_eq!(
+        tool(&app, &tokens[0], json!({"tool":"discover"}))
+            .await
+            .status(),
+        200
+    );
     let revoked = visit(&app, former, &ali, None).await;
     assert_eq!(revoked.status(), 404);
     assert_eq!(html(revoked).await, "");
@@ -1414,4 +1485,137 @@ async fn core_accepts_the_session_buyer_and_blocks_stale_devices() {
             .status(),
         409
     );
+}
+
+async fn tool(app: &Router, token: &str, command: serde_json::Value) -> Response {
+    app.clone()
+        .oneshot(
+            Request::post("/assistant/history")
+                .header(header::HOST, "localhost:4317")
+                .header(header::ORIGIN, "http://localhost:4317")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(command.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
+async fn history_tools_require_passkey_consent_and_revoke_one_connection() {
+    use serde_json::json;
+    use webauthn_authenticator_rs::{prelude::*, softpasskey::SoftPasskey};
+    let root = tempfile::tempdir().unwrap();
+    let files = std::sync::Arc::new(tempfile::tempdir().unwrap());
+    let csv = include_bytes!("legacy.csv");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut accounts = Accounts::new(move |_, code| tx.send(code).unwrap());
+    accounts.enable_assistants(&db, files.clone()).unwrap();
+    let app = web::account_shop_with_accounts(
+        baskrel_storefront::catalogue::import(csv).unwrap(),
+        "Local",
+        false,
+        db,
+        1001,
+        accounts,
+    )
+    .unwrap();
+    let ali = login(&app, &rx, "register").await;
+    let sam = login_as(&app, &rx, "register", "sam").await;
+    purchase(&app, &ali, "mug").await;
+    purchase(&app, &sam, "pack").await;
+    let page = html(visit(&app, "/account", &ali, None).await).await;
+    assert!(page.contains("Connected assistants") && !page.contains("company.orders.read"));
+    let origin = Url::parse("http://localhost:4317").unwrap();
+    let mut key = SoftPasskey::new(true);
+    let challenge = html(ceremony(&app, &ali, "enroll", json!({})).await).await;
+    let response = key
+        .do_registration(origin.clone(), serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    assert_eq!(
+        ceremony(&app, &ali, "save", json!(response)).await.status(),
+        204
+    );
+    let start = async |scope: &str| {
+        ceremony(
+            &app,
+            &ali,
+            "assistant",
+            json!({"scope":scope,"revision":page.split_once("data-revision=\"").unwrap().1.split('"').next().unwrap()}),
+        )
+        .await
+    };
+    assert_eq!(start("company.orders.read").await.status(), 403);
+    let mut tokens = vec![];
+    for _ in 0..2 {
+        let challenge = html(start("orders.read").await).await;
+        let assertion = key
+            .do_authentication(origin.clone(), serde_json::from_str(&challenge).unwrap())
+            .unwrap();
+        let issued = ceremony(&app, &ali, "approve", json!(assertion)).await;
+        assert_eq!(issued.status(), 200);
+        let grant = html(issued).await;
+        assert_eq!(
+            ceremony(&app, &ali, "approve", json!(assertion))
+                .await
+                .status(),
+            403
+        );
+        let token =
+            std::fs::read_to_string(files.path().join(format!("assistant-{grant}"))).unwrap();
+        let active = html(visit(&app, "/account", &ali, None).await).await;
+        assert!(active.contains(&format!("assistant-{grant}")) && !active.contains(&token));
+        tokens.push((grant, token));
+    }
+    let (grant, token) = &tokens[0];
+    let list = json!({"tool":"list"});
+    let data = html(tool(&app, token, list.clone()).await).await;
+    let page: serde_json::Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["orders"][0]["id"], 1001);
+    let data = html(tool(&app, token, json!({"tool":"search","q":"Daypack"})).await).await;
+    assert!(data.contains("\"total\":0"));
+    for tool_name in ["status", "detail"] {
+        for id in [1002, 9999] {
+            assert_eq!(
+                tool(&app, token, json!({"tool":tool_name,"id":id}))
+                    .await
+                    .status(),
+                404
+            );
+        }
+        let data = html(tool(&app, token, json!({"tool":tool_name,"id":1001})).await).await;
+        assert!(
+            data.contains("1001") && !data.contains("example.test") && !data.contains("customer")
+        );
+        if tool_name == "detail" {
+            assert!(data.contains("Travel mug"));
+        }
+    }
+    let revoke = async |who: &str| {
+        let page = html(visit(&app, "/account", who, None).await).await;
+        visit(
+            &app,
+            "/account/assistants/revoke",
+            who,
+            Some(&format!(
+                "revision={}&grant={grant}",
+                page.split_once("data-revision=\"")
+                    .unwrap()
+                    .1
+                    .split('"')
+                    .next()
+                    .unwrap()
+            )),
+        )
+        .await
+        .status()
+    };
+    assert_eq!(revoke(&sam).await, 403);
+    assert_eq!(revoke(&ali).await, 303);
+    assert_eq!(tool(&app, token, list.clone()).await.status(), 403);
+    assert_eq!(tool(&app, &tokens[1].1, list).await.status(), 200);
 }

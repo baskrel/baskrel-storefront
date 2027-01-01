@@ -18,7 +18,7 @@ Shared Baskrel files, which a newer starter may change:
 - `src/`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
 - `Cargo.toml`, `Cargo.lock` and `custom/README.md`
 - The Dockerfile, container build exclusions and Compose service definition
-- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-companies`, `baskrel-companies-postgres`, `baskrel-customer-accounts-postgres`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax`, `baskrel-values` and the test dependency `baskrel-payments-postgres`
+- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-companies`, `baskrel-companies-postgres`, `baskrel-customer-accounts-postgres`, `baskrel-customer-postgres`, `baskrel-oauth`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax`, `baskrel-values` and the test dependency `baskrel-payments-postgres`
 
 Never hand edit Baskrel Core or its downloaded source, a migration that has already been applied, or a version or revision pin.
 
@@ -56,7 +56,7 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 
 For Podman or Docker, follow the README. The standalone image always runs the disposable sample. Compose uses this shop’s settings and keeps orders in a separate PostgreSQL volume. Rebuild after changing feature crates. Keep private files out of the build context.
 
-The optional passwordless previews in [README.md](README.md) under “Try passwordless accounts” require localhost instead of the numeric address below. Use fictional buyers only. The disposable account demo ignores the project catalogue. The PostgreSQL account shop uses the project catalogue but keeps its own cluster, separate from ordinary dev and Compose. Do not read out inbox codes.
+The optional passwordless previews in [README.md](README.md) under “Try passwordless accounts” require localhost instead of the numeric address below. Use fictional buyers only. The disposable account demo ignores the project catalogue. The PostgreSQL account shop uses the project catalogue but keeps its own cluster, separate from ordinary dev and Compose. Do not read out inbox codes. Only for a requested private history check, follow [the MCP guide](mcp/README.md) with `account-shop --assistants`. Leave each passkey approval to the user. Pass the selected file path to the private connector. Never display, copy or commit its bearer credential.
 
 Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on all container interfaces. Publish port 4317 only on host loopback and avoid host networking.
 
@@ -153,7 +153,7 @@ There is no update command and no automatic merge. Take these steps in order and
 
    Include `src/web/accounts/companies.rs` even when companies are disabled. Merge the company selector and `reviewer` notice in `templates/account.html` and the company label in `templates/base.html`. Before starting `account-shop --companies`, review “Shop for a company” in [the README](README.md). Back up existing company data before migration 0002. Grant `ViewCompanyOrders` only to designated reviewers.
 
-   Keep `templates/purchase.html` even if accounts are disabled. Include `src/web/accounts/purchase.rs` and merge the number links and receipt styles. Keep the orders adapter’s buyers and payments features for reading recorded changes. The local checkout does not collect payments. In the PostgreSQL account preview, open a signed-in purchase from Orders, check the timeline, then switch contexts or sign out and verify the link no longer opens.
+   Keep `templates/purchase.html` even if accounts are disabled. Include `src/web/accounts/purchase.rs` and merge the number links and receipt styles. Keep the orders adapter’s assistant feature (which enables buyers) and payments feature. Include `src/web/accounts/assistants.rs`, `src/web/accounts/assistants/tools.rs` and `mcp/history.mjs`. Merge the Connected assistants section and passkey controls even if the runtime option stays off. The local checkout does not collect payments. In the PostgreSQL account preview, open a signed-in purchase from Orders, check the timeline, then switch contexts or sign out and verify the link no longer opens.
 
    Merge the fresh `templates/checkout.html` guest section into your checkout form. Keep the required `email` field under `guest`, even when tracking is unavailable, and the optional `tracking` checkbox inside its own condition. PostgreSQL guest checkout returns HTTP 400 without an email. Test with `guest@example.test`.
 

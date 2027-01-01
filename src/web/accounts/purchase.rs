@@ -83,7 +83,7 @@ fn timestamp(ms: i64) -> Option<String> {
     chrono::DateTime::from_timestamp_millis(ms).map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string())
 }
 
-fn receipt(detail: BuyerDetail<Cad>) -> Value {
+pub(super) fn receipt(detail: BuyerDetail<Cad>) -> Value {
     use baskrel_orders_postgres::BuyerChange::*;
     let status = detail.status;
     let order = status.order;

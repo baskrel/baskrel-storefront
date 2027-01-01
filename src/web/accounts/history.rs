@@ -12,12 +12,12 @@ pub(crate) struct Continuation {
 #[derive(Default, Deserialize, serde::Serialize, Clone, PartialEq)]
 #[serde(default)]
 pub(super) struct Filters {
-    after: Option<Uuid>,
-    q: String,
-    channel: String,
-    status: String,
-    from: String,
-    to: String,
+    pub(super) after: Option<Uuid>,
+    pub(super) q: String,
+    pub(super) channel: String,
+    pub(super) status: String,
+    pub(super) from: String,
+    pub(super) to: String,
 }
 
 fn midnight(raw: &str) -> Option<i64> {
@@ -26,7 +26,7 @@ fn midnight(raw: &str) -> Option<i64> {
 }
 
 impl Filters {
-    fn query(&self) -> Option<BuyerQuery> {
+    pub(super) fn query(&self) -> Option<BuyerQuery> {
         let search = self.q.trim();
         if search.len() > 256 || search.chars().any(char::is_control) {
             return None;
@@ -167,6 +167,17 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
             });
         }
     }
+    let connections = match (
+        store.accounts.as_ref().and_then(|a| a.assistants.as_ref()),
+        store.database.as_ref(),
+        buyer,
+    ) {
+        (Some(client), Some(db), Some(buyer)) if !orders => match client.active(db, buyer) {
+            Ok(rows) => Some(rows),
+            Err(code) => return code.into_response(),
+        },
+        _ => None,
+    };
     let history = store.database.is_some();
     let reviewer = store
         .browsers
@@ -181,7 +192,7 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
         &mut store,
         id,
         Page::Account(
-            context! {email,counter,history,orders,filters,items,next,companies,reviewer},
+            context! {email,counter,connections,history,orders,filters,items,next,companies,reviewer},
         ),
     )
 }

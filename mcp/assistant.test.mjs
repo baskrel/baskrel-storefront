@@ -123,3 +123,34 @@ test("the command-line probe reports the chosen item and exits nonzero on failur
     return true;
   });
 });
+
+test("private history discovery and each call require the live connection", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(`${tmpdir()}/history-`);
+  const file = `${dir}/assistant-1`;
+  await writeFile(file, "A".repeat(43));
+  const history = new Client({name: "history-test", version: "1"});
+  try {
+    await history.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL("./history.mjs",import.meta.url)),file]}));
+    reply = req => {
+      assert.equal(req.headers.host,"localhost:4317");
+      assert.equal(req.headers.authorization,`Bearer ${"A".repeat(43)}`);
+      return {available:true};
+    };
+    assert.deepEqual((await history.listTools()).tools.map(t=>t.name), ["list_orders","search_orders","order_detail","order_status"]);
+    reply = () => ({orders:[{id:45}],total:1});
+    const page=await history.callTool({name:"list_orders",arguments:{}});
+    assert.equal(JSON.parse(page.content[0].text).orders[0].id,45);
+    assert.equal((await history.callTool({name:"order_detail", arguments:{id:45,company:2}})).isError,true);
+    reply = (_,res) => res.writeHead(403).end("private error");
+    assert.deepEqual((await history.listTools()).tools,[]);
+    const denied=await history.callTool({name:"order_status",arguments:{id:45}});
+    assert.equal(denied.isError,true);
+    assert.doesNotMatch(JSON.stringify(denied),/private error/);
+    assert.deepEqual(requests,Array(4).fill(["POST","/assistant/history"]));
+  } finally {
+    await history.close();
+    await rm(dir,{recursive:true});
+  }
+});

@@ -22,6 +22,7 @@
   <nav aria-label="My account">
     <a href="/account"{% if not orders %} aria-current="page"{% endif %}>Overview</a>
     <a href="/account/orders"{% if orders %} aria-current="page"{% endif %}>Orders</a>
+    {% if connections is not none %}<a href="#assistants">Connected assistants</a>{% endif %}
     <a href="#profile">Profile</a>
   </nav>
   {% if orders %}
@@ -66,6 +67,20 @@
   </ul>
   {% if next %}<a href="/account/orders?after={{ next }}" rel="next">Next page →</a>{% endif %}
   {% if not orders %}<a href="/account/orders">View all orders →</a>{% endif %}
+  {% endif %}
+  {% if connections is not none %}
+  <h2 id="assistants">Connected assistants</h2>
+  <p>Local assistant (local_assistant) · {{ email }} · {% if company %}Company {{ company }}{% else %}Personal{% endif %}</p>
+  <p>Allow read-only access to purchases, receipts, pickup notes and shipment tracking for up to 15 minutes. This cannot change orders or make payments. Add a passkey below, then use it to confirm each connection.</p>
+  <button type="button" data-scope="orders.read" data-revision="{{ revision }}">Allow my orders here (orders.read)</button>
+  {% if reviewer %}<button type="button" data-scope="company.orders.read" data-revision="{{ revision }}">Allow all buyers’ orders for Company {{ company }} (company.orders.read)</button>{% endif %}
+  {% for grant in connections %}
+  <form action="/account/assistants/revoke" method="post">
+    <p>Local assistant · {% if grant.company %}Company {{ grant.company }}{% else %}Personal{% endif %} · {{ grant.scope }} · expires {{ grant.expires }} · inbox file assistant-{{ grant.id }}</p>
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <button name="grant" value="{{ grant.id }}">Disconnect assistant-{{ grant.id }}</button>
+  </form>
+  {% else %}<p>No active connections.</p>{% endfor %}
   {% endif %}
   <h2 id="profile" tabindex="-1">Profile</h2>
   {% if '@' in email %}

@@ -180,14 +180,15 @@ impl Database {
     }
 
     pub async fn connect(&self) -> Result<PgConnection, sqlx::Error> {
-        PgConnection::connect_with(
-            &PgConnectOptions::new_without_pgpass()
-                .socket(self.socket.path())
-                .port(5432)
-                .username("baskrel")
-                .database("postgres"),
-        )
-        .await
+        PgConnection::connect_with(&self.options()).await
+    }
+
+    pub(crate) fn options(&self) -> PgConnectOptions {
+        PgConnectOptions::new_without_pgpass()
+            .socket(self.socket.path())
+            .port(5432)
+            .username("baskrel")
+            .database("postgres")
     }
 
     /// Core keys are positive signed bigints. Each private cluster has one shop.

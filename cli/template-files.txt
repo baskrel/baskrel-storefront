@@ -45,6 +45,7 @@ mcp/README.md
 mcp/assistant.mjs
 mcp/assistant.test.mjs
 mcp/check.mjs
+mcp/history.mjs
 mcp/package-lock.json
 mcp/package.json
 migrations/001_orders.sql
@@ -63,6 +64,8 @@ src/session.rs
 src/shop.rs
 src/web.rs
 src/web/accounts.rs
+src/web/accounts/assistants.rs
+src/web/accounts/assistants/tools.rs
 src/web/accounts/companies.rs
 src/web/accounts/history.rs
 src/web/accounts/passkey.js
