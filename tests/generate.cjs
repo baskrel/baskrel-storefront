@@ -66,6 +66,9 @@ test("new, doctor, pickup, restart, import and headless using only the generated
     await page.locator('a[href="/products/woo-beanie"]').first().click();
     await page.locator('form[action="/cart/add"] button').click();
     await page.locator('a[href="/checkout"]').click();
+    const email = page.getByLabel("Guest email");
+    assert.equal(await email.evaluate(input => input.required), true);
+    await email.fill("ali@example.test");
     await page.locator('form[action="/checkout"] button').click();
     await page.waitForURL(origin + "/orders/1001");
     await checkStock(1);
