@@ -43,22 +43,35 @@ async fn counter_sms_requires_independent_staff_approval_for_one_record() {
         available: true,
         total_cents: 100,
     };
-    for id in [1, 2, 3] {
+    for id in [1, 2, 3, 4] {
         db.record(id, "morning", &quote).unwrap();
     }
     let mut tx = conn.begin().await.unwrap();
     for customer in [77, 78] {
         record_customer(&mut tx, store, customer).await.unwrap();
-        sqlx::query("INSERT INTO baskrel_customer_accounts.counter_directory VALUES ($1,$2,'Alex','+12025550123')")
-            .bind(store as i64).bind(customer as i64).execute(&mut *tx).await.unwrap();
+        sqlx::query(
+            "INSERT INTO baskrel_customer_accounts.counter_directory
+            (store, customer_id, display_name, contact, receipt_print, receipt_email)
+            VALUES ($1,$2,'Alex','+12025550123',true,false)",
+        )
+        .bind(store as i64)
+        .bind(customer as i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     }
-    // Stand in for the two published POS selections. Order 3 remains a guest checkout.
-    sqlx::query("UPDATE baskrel_orders.orders SET channel='counter' WHERE order_id IN (1,2)")
+    // Order 3 remains a guest checkout; order 4 has not settled.
+    sqlx::query("UPDATE baskrel_orders.orders SET channel='counter' WHERE order_id IN (1,2,4)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE baskrel_orders.purchase_labels SET variant='Blue' WHERE order_id=2")
         .execute(&mut *tx)
         .await
         .unwrap();
     sqlx::query(
-        "INSERT INTO baskrel_orders.purchase_buyers(order_id,customer_id) VALUES (1,77),(2,78)",
+        "INSERT INTO baskrel_orders.purchase_buyers(order_id,customer_id,pending_counter)
+         VALUES (1,77,false),(2,78,false),(4,78,true)",
     )
     .execute(&mut *tx)
     .await
@@ -88,6 +101,13 @@ async fn counter_sms_requires_independent_staff_approval_for_one_record() {
     )
     .await;
     assert_eq!(response.status(), 303);
+    let detail = visit(&app, "/account/orders/2", cookie(&response), None).await;
+    assert_eq!(detail.status(), 200);
+    let detail = html(detail).await;
+    assert!(detail.contains("Cup") && detail.contains("Blue"));
+    let pending = visit(&app, "/account/orders/4", cookie(&response), None).await;
+    assert_eq!(pending.status(), 404);
+    assert!(html(pending).await.is_empty());
     let profile = html(visit(&app, "/account", cookie(&response), None).await).await;
     assert!(profile.contains("Add a passkey"));
     assert!(profile.contains("Passkey sign-in name: counter-"));
@@ -155,7 +175,7 @@ async fn counter_sms_requires_independent_staff_approval_for_one_record() {
         .unwrap()
         .unwrap();
     assert_eq!(sale.channel.as_deref(), Some("counter"));
-    for id in [1, 3] {
+    for id in [1, 3, 4] {
         assert!(
             buyer_order(&mut tx, session, PurchaseRef::Id(id))
                 .await
@@ -225,6 +245,29 @@ async fn counter_sms_requires_independent_staff_approval_for_one_record() {
         .unwrap();
     assert_eq!(buyers.len(), 2);
     assert!(buyers.iter().all(|a| a.customer_id == 78));
+    let proof = staff.approve(78, "+12025550123");
+    baskrel_customer_accounts_postgres::erase_counter_data(&mut tx, store, 78)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let page = visit(&app, "/account", "", None).await;
+    let guest = cookie(&page);
+    visit(
+        &app,
+        "/account/email",
+        guest,
+        Some("action=counter&email=%2B12025550123"),
+    )
+    .await;
+    let (_, code) = inbox.try_recv().unwrap();
+    let denied = visit(
+        &app,
+        "/account/verify",
+        guest,
+        Some(&format!("code={code}&proof={proof}")),
+    )
+    .await;
+    assert_eq!(denied.status(), 403);
 }
 
 #[tokio::test]
