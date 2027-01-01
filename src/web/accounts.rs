@@ -4,6 +4,7 @@ use tokio::time::{Duration, Instant};
 mod history;
 mod passkeys;
 mod persistent;
+mod purchase;
 pub(crate) use history::Continuation;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,6 +118,7 @@ pub(super) fn routes() -> Router<Shared> {
     Router::new()
         .route("/account", get(history::overview))
         .route("/account/orders", get(history::orders))
+        .route("/account/orders/{id}", get(purchase::show))
         .merge(passkeys::routes())
         .route("/account/email", post(email))
         .route("/account/verify", post(verify))

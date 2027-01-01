@@ -40,7 +40,7 @@
   <ul class="purchases">
   {% for item in items %}
     <li>
-      <strong>#{{ item.number }}</strong>
+      <strong><a href="/account/orders/{{ item.id }}">#{{ item.number }}</a></strong>
       <time datetime="{{ item.date }}" title="Order date (UTC)">{{ item.date }}</time>
       <span>{{ item.channel or "Unknown channel" }}</span>
       <span class="lifecycle">{{ item.status }}</span>

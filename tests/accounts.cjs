@@ -1,15 +1,20 @@
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { mkdtemp, readFile, rm } = require("node:fs/promises");
+const { cp, mkdtemp, readFile, rm } = require("node:fs/promises");
 const { join, resolve } = require("node:path");
 const assert = require("node:assert/strict");
 const { createInterface } = require("node:readline");
 const { test } = require("node:test");
 const { chromium } = require("playwright-core");
 
-async function preview(t, mode) {
+async function preview(t, mode, live = false) {
   const cwd = mode === "account-shop" ? await mkdtemp(resolve("target/account-shop-")) : undefined;
-  const app = spawn(resolve("target/debug/baskrel-storefront"), [mode], {
+  if (live) {
+    for (const dir of ["assets", "templates"]) {
+      await cp(dir, join(cwd, dir), { recursive: true });
+    }
+  }
+  const app = spawn(resolve("target/debug/baskrel-storefront"), live ? [mode, "--live"] : [mode], {
     cwd,
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -61,8 +66,13 @@ test("register locally and sign back in with a virtual passkey", { timeout: 3000
   await page.getByText(`Verified email: ${email}`).waitFor();
 });
 
-test("two browsers see only their own purchases on desktop and mobile", { timeout: 45000 }, async t => {
-  const { browser, inbox, url } = await preview(t, "account-shop");
+for (const theme of ["embedded", "live"]) {
+  test(`two browsers see only their own purchases on desktop and mobile (${theme})`,
+    { timeout: 45000 }, t => purchases(t, theme === "live"));
+}
+
+async function purchases(t, live) {
+  const { browser, inbox, url } = await preview(t, "account-shop", live);
   const pages = [];
   for (const name of ["ali", "sam"]) {
     const page = await browser.newPage();
@@ -93,6 +103,41 @@ test("two browsers see only their own purchases on desktop and mobile", { timeou
       const number = await row.locator("strong").first().boundingBox();
       const total = await row.locator("strong").last().boundingBox();
       assert.equal(total.y > number.y, width === 360);
+      const link = row.getByRole("link", { name: `#${1001 + index}` });
+      await link.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("heading", { name: `Order #${1001 + index}` }).waitFor();
+      await page.getByRole("heading", { name: "Timeline" }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      const facts = page.locator("article dt");
+      assert.deepEqual(await facts.allTextContents(), ["Lifecycle", "Balance", "Fulfilment"]);
+      const first = await facts.first().boundingBox();
+      const last = await facts.last().boundingBox();
+      assert.equal(last.y > first.y, width === 360);
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), "Back to orders");
+      await page.keyboard.press("Enter");
+      await link.waitFor();
     }
   }
-});
+  const [page] = pages;
+  const denied = async () => {
+    for (const id of [1001, 9999]) {
+      const response = await page.request.get(`${url}/orders/${id}`);
+      assert.equal(response.status(), 404);
+      assert.equal(response.headers()["cache-control"], "no-store");
+      assert.equal(await response.text(), "");
+    }
+  };
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await denied();
+  const email = "sam@example.test";
+  await page.getByLabel("Demo email").fill(email);
+  await page.getByText("Sign in by email", { exact: true }).click();
+  await page.locator("[name=code]").fill(await readFile(join(inbox, email), "utf8"));
+  await page.getByText("Verify email").click();
+  await page.getByRole("link", { name: "#1002" }).waitFor();
+  await denied();
+}

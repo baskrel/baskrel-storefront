@@ -67,6 +67,7 @@ src/web/accounts/history.rs
 src/web/accounts/passkey.js
 src/web/accounts/passkeys.rs
 src/web/accounts/persistent.rs
+src/web/accounts/purchase.rs
 src/web/guest.rs
 src/woocommerce.rs
 templates/account.html
@@ -76,6 +77,7 @@ templates/catalogue.html
 templates/checkout.html
 templates/problem.html
 templates/product.html
+templates/purchase.html
 templates/receipt.html
 templates/summary.html
 tests/accounts.cjs

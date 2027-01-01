@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Order #{{ number }}{% endblock %}
+{% macro items(quote) %}
+  <ul>
+    {% for line in quote.lines %}
+    <li>Line {{ line.id }} · <strong>{{ line.name }}</strong> {{ line.variant or "" }}
+      {% for key, value in line.choices %} · {{ key }}: {{ value }}{% endfor %}
+      <p>{% if line.quantity %}{{ line.quantity }} × {% endif %}{{ line.price|cad }} · Discount {{ line.discount|cad }} · Tax {{ line.tax|cad }} · Total {{ line.gross|cad }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  <p>Merchandise {{ quote.merchandise|cad }} · Discount {{ quote.discount|cad }}
+    {% if quote.coupon %}(includes coupon {{ quote.coupon|cad }}){% endif %}
+    · Delivery {{ quote.delivery|cad }} · Fees {{ quote.fees|cad }} · Tax {{ quote.tax|cad }} · Quote total {{ quote.gross|cad }}</p>
+{% endmacro %}
+{% block main %}
+<article class="history purchase">
+  <nav aria-label="My account"><a href="/account/orders">Back to orders</a></nav>
+  <h1>Order #{{ number }}</h1>
+  <dl>
+    <div><dt>Lifecycle</dt><dd>{{ lifecycle }}</dd></div>
+    <div><dt>Balance</dt><dd>{% if refund_due %}Refund due{% elif balance %}Amount due{% else %}Settled{% endif %} {{ balance|cad }}</dd></div>
+    <div><dt>Fulfilment</dt><dd>Recorded shipments: {{ shipments }}</dd></div>
+  </dl>
+  <h2>Original purchase</h2>
+  {{ items(original) }}
+  <h2>Current totals (CAD)</h2>
+  <p>Total {{ total|cad }} including tax {{ tax|cad }} · Paid {{ paid|cad }} · Refunded {{ refunded|cad }}</p>
+  {% if pending_capture %}<p>Payment pending</p>{% endif %}
+  {% if pending_refund %}<p>Refund pending</p>{% endif %}
+  <h2>Timeline</h2>
+  <ol>
+    <li><strong>Order accepted</strong> · {{ accepted or "Time unavailable" }}</li>
+    {% for event in events %}
+    <li>
+      <strong>{{ event.title }}{% if event.amount is number %} {{ event.amount|cad }}{% endif %}</strong> · {{ event.time or "Time unavailable" }}
+      {% if event.message %}<p>{{ event.message }}</p>{% endif %}
+      {% if event.carrier %}
+      <p>{{ event.carrier }}{% if event.tracking %} · Tracking: {{ event.tracking }}{% endif %}</p>
+      {% for id, quantity in event.items %}<p>Line {{ id }} · Quantity {{ quantity }}</p>{% endfor %}
+      {% endif %}
+      {% for credit in event.credits %}
+      <p>Line {{ credit.line }}{% if credit.quantity %} · Quantity {{ credit.quantity }}{% endif %} · Credit {{ credit.gross|cad }} including tax {{ credit.tax|cad }}</p>
+      {% endfor %}
+      {% if event.addition %}{{ items(event.addition) }}{% endif %}
+      {% if event.total is number %}<p>Order total {{ event.total|cad }} including tax {{ event.tax|cad }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</article>
+{% endblock %}

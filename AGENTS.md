@@ -20,6 +20,8 @@ For the optional [passwordless account demo](README.md#try-passwordless-accounts
 
 Check `/products.json` for every shop. An empty store returns `[]` and the native checkout probe reports `no_stock`. Use the second request only for the sample. For a custom catalogue, choose a SKU from the live listing.
 
+For a requested `account-shop` history check, open a signed-in pickup purchase from **My account → Orders**. Check **Balance** and **Fulfilment** separately. The simulated checkout records acceptance, not payment or collection. Sign out and confirm the detail link returns 404. Keep `templates/purchase.html` in both embedded and live themes.
+
 ```sh
 curl --fail --silent --show-error http://127.0.0.1:4317/products.json
 curl --fail --silent --show-error 'http://127.0.0.1:4317/stock?sku=woo-beanie'

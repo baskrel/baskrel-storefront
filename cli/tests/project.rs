@@ -507,6 +507,7 @@ fn known_name(shop: &Path, text: &str) -> bool {
         | "baskrel-customer-accounts-postgres"
         | "baskrel-orders"
         | "baskrel-orders-postgres"
+        | "baskrel-payments-postgres"
         | "baskrel-tax"
         | "baskrel-values" => has("Cargo.toml", &format!("{text} = ")),
         "/products.json" => has("src/web.rs", "\"/products.json\""),

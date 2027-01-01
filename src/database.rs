@@ -12,6 +12,7 @@ use std::{
 use tempfile::TempDir;
 
 mod acceptance;
+pub(crate) use acceptance::Cad;
 
 // The synchronous checkout callback must finish before the in-memory cart
 // changes. Run SQLx outside the caller's (possibly current-thread) runtime.

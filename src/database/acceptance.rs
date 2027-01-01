@@ -10,7 +10,7 @@ use sqlx::Connection;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Cad;
+pub(crate) struct Cad;
 
 impl Currency for Cad {
     fn code(self) -> &'static str {

@@ -151,6 +151,7 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
             let date = chrono::DateTime::from_timestamp_millis(row.accepted_ms)
                 .map(|t| t.date_naive().to_string());
             items.push(context! {
+                id => row.order_id,
                 number => row.order_number.unwrap_or_else(||row.order_id.to_string()),
                 date,
                 channel => row.channel,

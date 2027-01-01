@@ -129,6 +129,10 @@ Neither mode sends email. Signing in clears the session receipt and never claims
 
 Place a pickup order while signed in. **My account** shows up to five open orders. **Orders** shows all your personal purchases, newest first, five per page. Search by number or purchased product name. Combine status and channel with inclusive dates in UTC. **Next page** keeps those filters. Only the latest next-page link works in that browser. **Clear filters** starts over. Open does not mean paid or ready for pickup. This preview records online purchases and does not provide a counter checkout or company and assistant controls.
 
+Select an order number from either page. Compare **Original purchase** with **Current totals**. A fixed coupon is already included in the discount. **Lifecycle** describes the sale, not the payment or pickup. A return can leave a completed sale with a **Refund due**. **Refunded** counts only money already returned.
+
+Check **Timeline** for recorded changes, store messages and dispatched quantities. A shipment covers only the listed quantities. A tracking number does not prove delivery. The sample checkout takes no money and creates no shipments or pickup updates, so a fresh purchase shows only acceptance. Choose **Back to orders** to start again without filters. After signing out or switching to another buyer, the old link no longer opens.
+
 On registration, `web::account_shop` creates a new Core customer and account after verification. It never matches an existing customer by contact. Middleware derives `BuyerSession` from the browser session and shop. Protected requests check standing and revision with Core, and checkout checks again when saving. Recovery advances the Core revision and clears passkeys in one transaction.
 
 The application owns delivery, passkey verification, credentials and sessions. `accounts::Accounts::new` accepts a local delivery double; `with_standing` checks the trusted buyer and revision on access. The demo creates fresh customer and account IDs, never matching a contact to an existing customer. Do not use this inbox for real buyers: anyone who can read it can sign in. A deployed shop must supply private delivery, credential protection, a secure WebAuthn origin, abuse controls and retention policies.
@@ -160,9 +164,11 @@ Each account mode accepts `Host: localhost:4317` and requires `Origin: http://lo
 
 Only `account-shop` supports `GET /account/orders`. Search with `q`, `from`, `to`, `status` and `channel`, or follow the server-issued `after` link. The disposable `account-demo` returns 404 for this route.
 
+In `account-shop`, `GET /account/orders/{id}` loads a personal purchase with Core’s `buyer_detail` using the current verified session and CAD. Follow the list link: the internal ID can differ from the displayed number. Missing and inaccessible purchases return the same empty 404. This page is independent of the latest session receipt at `/orders/{number}`. Responses use `Cache-Control: no-store`.
+
 Keep `templates/account.html` in every theme, even when accounts are off. The shared template flags `accounts` and `signed_in` control the navigation and guest receipt invitation. Only `account.html` receives `counter` (enrollment enabled) and `email` (email or passkey sign-in name, empty for guests). With `history` enabled, `orders` distinguishes the full list from the overview. Use `items` for the rows, `filters` for the current search and `next` for the continuation.
 
-When upgrading an existing account theme, merge the navigation, filters and purchase list from `templates/account.html` and the responsive rules from `assets/shop.css`. Include `src/web/accounts/history.rs` with the Rust changes and update the manifest and lockfile together.
+When upgrading an existing account theme, merge the navigation, filters and purchase links from `templates/account.html` and the responsive rules from `assets/shop.css`. Include `templates/purchase.html` even when accounts are disabled. Keep the original quote, current totals and recorded events separate. Leave HTML escaping enabled for labels, choices, notes and tracking. Include `src/web/accounts/history.rs` and `src/web/accounts/purchase.rs` with the Rust changes and update the manifest and lockfile together. The orders adapter’s `payments` feature reads recorded payment revisions. Only the disposable timeline test installs the payments schema. This change adds no preview migrations or payment provider.
 
 ### Try private guest tracking
 

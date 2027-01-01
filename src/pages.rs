@@ -48,6 +48,7 @@ fn listing<'a>(product: &'a Product, session: &Session) -> Listing<'a> {
 
 pub enum Page {
     Account(minijinja::Value),
+    Purchase(minijinja::Value),
     Catalogue(Search),
     Product(String),
     Cart,
@@ -57,6 +58,7 @@ pub enum Page {
 
 pub const TEMPLATES: &[(&str, &str)] = &[
     ("account.html", include_str!("../templates/account.html")),
+    ("purchase.html", include_str!("../templates/purchase.html")),
     ("base.html", include_str!("../templates/base.html")),
     (
         "catalogue.html",
@@ -95,7 +97,9 @@ pub fn environment() -> Environment<'static> {
     let mut env = Environment::new();
     env.add_filter("art", assets::illustration);
     env.add_filter("cad", |cents: i64| {
-        format!("${}.{:02}", cents / 100, cents % 100)
+        let sign = if cents < 0 { "−" } else { "" };
+        let n = cents.unsigned_abs();
+        format!("{sign}${}.{:02}", n / 100, n % 100)
     });
     env
 }
@@ -110,6 +114,7 @@ pub fn render(
     let shared = context! { cart, revision => session.revision, shop_name => &views.name, accounts => views.accounts, signed_in => session.buyer.is_some() };
     let (name, data) = match page {
         Page::Account(account) => ("account.html", context! {..account,..shared}),
+        Page::Purchase(data) => ("purchase.html", context! {..data,..shared}),
         Page::Catalogue(search) => {
             let query = search.q.trim().to_lowercase();
             let categories: BTreeSet<_> =

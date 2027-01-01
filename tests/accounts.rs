@@ -486,9 +486,34 @@ async fn personal_history_survives_restart_in_both_themes() {
                 assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
                 let page = html(response).await;
                 assert!(page.contains(own) && !page.contains(foreign), "{page}");
+                assert!(page.contains(&format!("href=\"/account/orders/{}\"", &own[1..])));
                 for text in [total, "online", "Open", "<time", "Profile", "Sign out"] {
                     assert!(page.contains(text), "{text}");
                 }
+            }
+        }
+        let detail = "/account/orders/1001";
+        let response = visit(&app, detail, &ali, None).await;
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let receipt = html(response).await;
+        for text in [
+            "Travel mug",
+            "1 ×",
+            "18.00",
+            "Lifecycle",
+            "Balance",
+            "Fulfilment",
+            "Timeline",
+            "Order accepted",
+        ] {
+            assert!(receipt.contains(text), "{text}");
+        }
+        assert!(!receipt.contains("Shipped") && !receipt.contains("ali@example.test"));
+        for viewer in [&sam, ""] {
+            for path in [detail, "/account/orders/9999"] {
+                let r = visit(&app, path, viewer, None).await;
+                assert_eq!(r.status(), 404);
+                assert_eq!(html(r).await, "");
             }
         }
         let search = async |query: &str| {
@@ -550,10 +575,185 @@ async fn personal_history_survives_restart_in_both_themes() {
             let last = html(visit(&app, &path, &ali, None).await).await;
             assert!(last.contains("#1003") && !last.contains("#1001") && !last.contains("#1008"));
             visit(&app, "/account/logout", &ali, Some("")).await;
+            for path in [detail, "/account/orders/9999"] {
+                assert_eq!(visit(&app, path, &ali, None).await.status(), 404);
+            }
             assert_eq!(visit(&app, &path, &ali, None).await.status(), 303);
         }
     }
 }
+#[tokio::test]
+#[ignore = "uses a disposable PostgreSQL cluster"]
+async fn purchase_timeline_separates_recorded_dispatch_changes_and_balance() {
+    use baskrel_cart::{Kind, Line, Promotion, quote};
+    use baskrel_orders::{Action, NoteVisibility::*, OrderNote, Reason, Stamp, payments};
+    use baskrel_orders_postgres as pg;
+    use baskrel_tax::{RoundAt, Treatment};
+    use baskrel_values::{Money, Quantity};
+    use sqlx::Connection;
+
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    struct Cad;
+    impl pg::Currency for Cad {
+        fn code(self) -> &'static str {
+            "CAD"
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_str!("legacy.csv").replace("Travel mug", "Travel <em>mug");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv.as_bytes()).unwrap();
+    let mut conn = db.connect().await.unwrap();
+    baskrel_payments_postgres::migrate(&mut conn).await.unwrap();
+    let (tx, rx) = mpsc::channel();
+    let products = baskrel_storefront::catalogue::import(csv.as_bytes()).unwrap();
+    let app = web::account_shop(products, "Shop", false, db, 1001, move |_, code| {
+        tx.send(code).unwrap()
+    })
+    .unwrap();
+    let ali = login(&app, &rx, "register").await;
+    purchase(&app, &ali, "mug").await;
+    purchase(&app, &ali, "pack").await;
+
+    let mut tx = conn.begin().await.unwrap();
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
+    let stamp = |n| Stamp {
+        actor: 987654321,
+        at_ms: now + n,
+    };
+    let qty = |n| Quantity::from_thousandths(n, 1_i64);
+    let money = |n| Money::from_minor(n, Cad);
+    let command = |id, expected, action| pg::Command {
+        id,
+        expected,
+        stamp: stamp(id),
+        action,
+    };
+    for (n, visibility, text) in [
+        (1, Internal, "private supplier margin"),
+        (2, CustomerVisible, "Collect <here>"),
+    ] {
+        pg::append_note(
+            &mut tx,
+            1001,
+            &OrderNote::new(n, visibility, stamp(2), text).unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+    pg::record_shipment(
+        &mut tx,
+        1001,
+        Cad,
+        &pg::Shipment {
+            id: 1,
+            expected: 0,
+            stamp: stamp(1),
+            carrier: "Parcel".into(),
+            tracking_number: "TRACK123".into(),
+            items: [(1, qty(500))].into(),
+        },
+    )
+    .await
+    .unwrap();
+    for (n, action) in [
+        (
+            3,
+            Action::Payment(payments::Payment {
+                id: 1,
+                kind: payments::Kind::Capture,
+                amount: money(1800),
+            }),
+        ),
+        (4, Action::Complete),
+        (
+            5,
+            Action::Return {
+                line_id: 1,
+                quantity: qty(500),
+            },
+        ),
+    ] {
+        pg::apply(&mut tx, 1001, Cad, command(n, (n - 3) as usize, action))
+            .await
+            .unwrap();
+    }
+    let line = Line {
+        id: 2,
+        kind: Kind::Product {
+            unit_price: money(3500).per(1_i64),
+            quantity: qty(1000),
+            eligible: true,
+        },
+        treatment: Treatment::Exempt,
+    };
+    let change = Action::Add {
+        quote: Box::new(quote(&[line], Promotion::Fixed(money(100)), RoundAt::Line).unwrap()),
+        replace: Some((1, qty(1000))),
+        reason: Reason::OutOfStock,
+    };
+    pg::apply_described(
+        &mut tx,
+        1002,
+        Cad,
+        command(6, 0, change),
+        &[(2, None)].into(),
+        &[pg::PurchaseLabel {
+            line_id: 2,
+            name: "Satchel".into(),
+            variant: Some("Blue".into()),
+        }],
+    )
+    .await
+    .unwrap();
+    pg::apply(
+        &mut tx,
+        1002,
+        Cad,
+        command(7, 1, Action::Cancel(Reason::CustomerRequest)),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let page = html(visit(&app, "/account/orders/1001", &ali, None).await).await;
+    for text in [
+        "Travel &lt;em&gt;mug",
+        "Completed",
+        "Refund due $9.00",
+        "Shipped",
+        "Parcel",
+        "TRACK123",
+        "0.5",
+        "Collect &lt;here&gt;",
+        "Returned",
+    ] {
+        assert!(page.contains(text), "{text}");
+    }
+    for text in [
+        "private supplier",
+        "987654321",
+        "<em>",
+        "Delivered",
+        "Cancelled",
+        "ali@example.test",
+    ] {
+        assert!(!page.contains(text), "{text}");
+    }
+    assert!(page.find("Shipped").unwrap() < page.find("Collect").unwrap());
+    let page = html(visit(&app, "/account/orders/1002", &ali, None).await).await;
+    for text in [
+        "Daypack",
+        "Substituted",
+        "Satchel",
+        "Blue",
+        "coupon $1.00",
+        "Cancelled",
+        "Total $0.00",
+    ] {
+        assert!(page.contains(text), "{text}");
+    }
+    assert!(!page.contains("TRACK123"));
+}
+
 async fn signed_in(app: &Router, id: &str) -> bool {
     html(visit(app, "/account", id, None).await)
         .await

@@ -53,6 +53,15 @@ footer { border-top: 1px solid var(--line); flex-wrap: wrap; gap: .25rem }
 footer span:first-child { font-weight: 720 }
 
 /* Personal purchases */
+.purchase { max-width: 56rem; margin-inline: auto; font-variant-numeric: tabular-nums }
+.purchase dl { margin: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)) }
+.purchase dl > div { padding: 1rem; border-radius: .8rem; background: #edf5ef }
+.purchase dt { color: var(--muted) }
+.purchase dd { margin: .25rem 0 0; font-weight: 700 }
+.purchase h2 { padding-top: 1.25rem; border-top: 1px solid var(--line) }
+.purchase ul, .purchase ol { display: grid; gap: 1rem; padding-left: 1.5rem; margin: 0 }
+.purchase li > * + :is(p, ul) { margin-top: .5rem }
+.purchase li::marker { color: var(--green); font-weight: bold }
 .history { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr) }
 .history > button, .history > a { justify-self: start }
 .history nav { border-bottom: 1px solid var(--line); padding-bottom: 1rem }

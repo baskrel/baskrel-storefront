@@ -310,6 +310,9 @@ dependencies = [
  "baskrel-companies",
  "baskrel-customer-accounts-postgres",
  "baskrel-orders",
+ "baskrel-payments",
+ "baskrel-payments-postgres",
+ "baskrel-postgres",
  "baskrel-pricing",
  "baskrel-tax",
  "baskrel-values",
@@ -318,6 +321,26 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "sqlx",
+]
+
+[[package]]
+name = "baskrel-payments"
+version = "0.45.0"
+source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+dependencies = [
+ "baskrel-values",
+]
+
+[[package]]
+name = "baskrel-payments-postgres"
+version = "0.45.0"
+source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+dependencies = [
+ "baskrel-orders",
+ "baskrel-payments",
+ "baskrel-postgres",
+ "baskrel-values",
  "sqlx",
 ]
 
@@ -347,6 +370,7 @@ dependencies = [
  "baskrel-customer-accounts-postgres",
  "baskrel-orders",
  "baskrel-orders-postgres",
+ "baskrel-payments-postgres",
  "baskrel-tax",
  "baskrel-values",
  "chrono",

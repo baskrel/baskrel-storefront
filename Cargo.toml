@@ -12,7 +12,7 @@ baskrel-cart = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed
 baskrel-catalog = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d" }
 baskrel-customer-accounts-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d" }
 baskrel-orders = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d" }
-baskrel-orders-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d", features = ["buyers"] }
+baskrel-orders-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d", features = ["buyers", "payments"] }
 baskrel-tax = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d" }
 baskrel-values = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d" }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
@@ -31,6 +31,7 @@ tempfile = "3"
 sha2 = "0.10"
 
 [dev-dependencies]
+baskrel-payments-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "cade1bed2f93679ea1199a8e04d34ecd4c95535d" }
 tokio = { version = "1", features = ["test-util"] }
 webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
 tower = { version = "0.5", features = ["util"] }

@@ -18,7 +18,7 @@ Shared Baskrel files, which a newer starter may change:
 - `src/`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
 - `Cargo.toml`, `Cargo.lock` and `custom/README.md`
 - The Dockerfile, container build exclusions and Compose service definition
-- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-customer-accounts-postgres`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax` and `baskrel-values`
+- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-customer-accounts-postgres`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax`, `baskrel-values` and the test dependency `baskrel-payments-postgres`
 
 Never hand edit Baskrel Core or its downloaded source, a migration that has already been applied, or a version or revision pin.
 
@@ -150,6 +150,8 @@ There is no update command and no automatic merge. Take these steps in order and
    ```
 
    Copy `templates/account.html` from the fresh shop if missing. The binary embeds it even when accounts are disabled. If it already exists, merge the order navigation, filters and purchase list. Merge the responsive list and card styles from `assets/shop.css` and the optional account links from the base and receipt templates. Preserve your own theme. Include `src/web/accounts/history.rs` in the shared source changes.
+
+   Keep `templates/purchase.html` even if accounts are disabled. Include `src/web/accounts/purchase.rs` and merge the number links and receipt styles. Keep the orders adapter’s buyers and payments features for reading recorded changes. The local checkout does not collect payments. In the PostgreSQL account preview, open a signed-in purchase from Orders, check the timeline, then sign out and verify the link no longer opens.
 
    Merge the fresh `templates/checkout.html` guest section into your checkout form. Keep the required `email` field under `guest`, even when tracking is unavailable, and the optional `tracking` checkbox inside its own condition. PostgreSQL guest checkout returns HTTP 400 without an email. Test with `guest@example.test`.
 
