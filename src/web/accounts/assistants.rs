@@ -220,23 +220,13 @@ async fn approve(
                 && c.started.elapsed() < Duration::from_secs(60)
         })
         .ok_or(DENIED)?;
-    let keys = &accounts.keys;
-    let result = keys
-        .rp
-        .finish_passkey_authentication(&response, &consent.assertion)
-        .map_err(|_| DENIED)?;
-    let mut updated = keys.registered.get(&buyer.account).ok_or(DENIED)?.clone();
-    updated
-        .iter_mut()
-        .find_map(|k| k.update_credential(&result))
-        .ok_or(DENIED)?;
-    accounts.save_keys(buyer, updated)?;
+    accounts.finish_passkey(buyer, &response, &consent.assertion)?;
     let client = accounts.assistants.as_ref().unwrap();
     let db = accounts.database.as_ref().ok_or(OFF)?;
     let issued = run_sql(|| client.exchange(db, consent)).map_err(|_| DENIED)?;
     let grant = issued.grant.id().to_string();
     let path = client.files.path().join(format!("assistant-{grant}"));
-    std::fs::write(path, issued.token).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    deliver_private(&path, &issued.token).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(grant)
 }
 

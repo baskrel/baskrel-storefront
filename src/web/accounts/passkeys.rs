@@ -10,6 +10,38 @@ pub(super) struct Keys {
     assertions: HashMap<Uuid, (Instant, Buyer, PasskeyAuthentication)>,
 }
 
+const LIFETIME: Duration = Duration::from_secs(60);
+
+impl Keys {
+    fn prune(&mut self) {
+        self.enrollments
+            .retain(|_, (at, _)| at.elapsed() < LIFETIME);
+        self.assertions
+            .retain(|_, (at, _, _)| at.elapsed() < LIFETIME);
+    }
+}
+
+impl Accounts {
+    pub(super) fn finish_passkey(
+        &mut self,
+        buyer: Buyer,
+        response: &PublicKeyCredential,
+        auth: &PasskeyAuthentication,
+    ) -> Result<(), StatusCode> {
+        let keys = &self.keys;
+        let result = keys
+            .rp
+            .finish_passkey_authentication(response, auth)
+            .map_err(|_| DENIED)?;
+        let mut updated = keys.registered.get(&buyer.account).ok_or(DENIED)?.clone();
+        updated
+            .iter_mut()
+            .find_map(|key| key.update_credential(&result))
+            .ok_or(DENIED)?;
+        self.save_keys(buyer, updated)
+    }
+}
+
 impl Default for Keys {
     fn default() -> Self {
         let origin = Url::parse("http://localhost:4317").unwrap();
@@ -69,6 +101,7 @@ async fn enroll(
             excluded,
         )
         .map_err(|_| DENIED)?;
+    keys.prune();
     keys.enrollments.insert(id, (Instant::now(), registration));
     Ok(Json(options))
 }
@@ -86,7 +119,7 @@ async fn save(
     let (_, registration) = keys
         .enrollments
         .remove(&id)
-        .filter(|(when, _)| when.elapsed() < Duration::from_secs(60))
+        .filter(|(when, _)| when.elapsed() < LIFETIME)
         .ok_or(DENIED)?;
     let key = keys
         .rp
@@ -138,6 +171,7 @@ async fn login(
         .rp
         .start_passkey_authentication(registered)
         .map_err(|_| DENIED)?;
+    keys.prune();
     keys.assertions.insert(id, (Instant::now(), buyer, auth));
     Ok(Json(options))
 }
@@ -155,20 +189,11 @@ async fn finish(
         .assertions
         .remove(&id)
         .filter(|(when, buyer, _)| {
-            when.elapsed() < Duration::from_secs(60)
+            when.elapsed() < LIFETIME
                 && accounts.users.values().any(|u| u == buyer)
                 && (accounts.standing)(*buyer)
         })
         .ok_or(DENIED)?;
-    let result = keys
-        .rp
-        .finish_passkey_authentication(&response, &auth)
-        .map_err(|_| DENIED)?;
-    let mut updated = keys.registered.get(&buyer.account).ok_or(DENIED)?.clone();
-    updated
-        .iter_mut()
-        .find_map(|key| key.update_credential(&result))
-        .ok_or(DENIED)?;
-    accounts.save_keys(buyer, updated)?;
+    accounts.finish_passkey(buyer, &response, &auth)?;
     Ok(sign_in(&mut store, id, buyer))
 }

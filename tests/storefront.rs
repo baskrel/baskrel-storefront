@@ -155,11 +155,15 @@ async fn guest_checkout_needs_email_and_tracking_is_optional() {
 #[tokio::test]
 #[ignore = "uses disposable PostgreSQL"]
 async fn private_links_use_fragments_and_do_not_transfer_the_browser_receipt() {
+    use baskrel_orders_postgres::guest::{Guest, Lifetime};
+    use sqlx::Connection;
     let root = tempfile::tempdir().unwrap();
     let csv = include_bytes!("legacy.csv");
     let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
     let (send, mail) = std::sync::mpsc::channel();
-    let delivery = web::GuestDelivery::new(Default::default(), move |address, url| {
+    let mut conn = db.connect().await.unwrap();
+    let store = db.core_store_id();
+    let delivery = web::GuestDelivery::new(Lifetime(1.try_into().unwrap()), move |address, url| {
         assert_eq!(address, "guest@example.test");
         send.send(url.to_owned()).unwrap();
     });
@@ -215,6 +219,37 @@ async fn private_links_use_fragments_and_do_not_transfer_the_browser_receipt() {
         StatusCode::NOT_FOUND
     );
     let track = format!("secret={secret}");
+    let guest = Guest { store, id: 1001 };
+    let mut tx = conn.begin().await.unwrap();
+    let order = baskrel_orders_postgres::get_order_summary(&mut tx, store, 1001)
+        .await
+        .unwrap()
+        .unwrap();
+    let deadline = order.accepted_ms + 86_400_000;
+    assert!(
+        guest
+            .track(&mut tx, secret, || deadline - 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        guest
+            .track(&mut tx, secret, || deadline)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(
+        request(&app, "/guest/1002", "", Some(&track))
+            .await
+            .status(),
+        404
+    );
+    // Model a fractional line from a Core checkout outside the integer-only shop.
+    sqlx::query("UPDATE baskrel_orders.quote_lines SET thousandths=505 WHERE order_id=1001 AND thousandths IS NOT NULL")
+        .execute(&mut conn).await.unwrap();
     let response = request(&app, "/guest/1001", "", Some(&track)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -225,7 +260,7 @@ async fn private_links_use_fragments_and_do_not_transfer_the_browser_receipt() {
             .to_vec(),
     )
     .unwrap();
-    assert!(html.contains("Travel mug") && html.contains("$18.00"));
+    assert!(html.contains("0.505 × Travel mug") && html.contains("$18.00"));
     assert!(!html.contains(secret) && !html.contains("example.test"));
     let recovery = "/guest/1001/recover";
     for address in ["other", "guest"] {
@@ -256,12 +291,48 @@ async fn private_links_use_fragments_and_do_not_transfer_the_browser_receipt() {
         .status(),
         StatusCode::ACCEPTED
     );
-    assert!(mail.try_recv().is_ok());
+    let replacement = mail.try_recv().unwrap();
+    let replacement = replacement.split_once('#').unwrap().1;
     assert_eq!(
         request(&app, "/guest/1001", "", Some(&track))
             .await
             .status(),
         StatusCode::NOT_FOUND
+    );
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
+    let mut tx = conn.begin().await.unwrap();
+    assert!(
+        guest
+            .track(&mut tx, replacement, || now + 86_400_000)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.commit().await.unwrap();
+    let track = format!("secret={replacement}");
+    assert_eq!(
+        request(&app, "/guest/1001", "", Some(&track))
+            .await
+            .status(),
+        200
+    );
+    let mut tx = conn.begin().await.unwrap();
+    baskrel_orders_postgres::erase_order_personal_data(
+        &mut tx,
+        store,
+        None,
+        Some("guest@example.test"),
+        now,
+        now,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        request(&app, "/guest/1001", "", Some(&track))
+            .await
+            .status(),
+        404
     );
 }
 

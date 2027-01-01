@@ -1,5 +1,6 @@
 use super::*;
 use crate::database::{Cad, run_sql};
+use crate::pages::units;
 use baskrel_orders_postgres::{
     BuyerDetail, BuyerItem, BuyerQuote, BuyerSession, PurchaseRef, buyer_detail,
 };
@@ -36,15 +37,6 @@ pub(super) async fn show(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     .ok_or(missing)?;
     Ok(render(&mut store, id, Page::Purchase(receipt(detail))))
-}
-
-fn units(n: i64) -> String {
-    if n % 1000 == 0 {
-        return (n / 1000).to_string();
-    }
-    format!("{}.{:03}", n / 1000, n % 1000)
-        .trim_end_matches('0')
-        .to_string()
 }
 
 fn quote(q: &BuyerQuote<Cad>) -> Value {

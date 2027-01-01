@@ -29,7 +29,6 @@ impl GuestDelivery {
     /// Local account-shop double, using the same fictional inbox as sign-in.
     pub fn inbox(inbox: Arc<tempfile::TempDir>) -> Self {
         Self::new(Lifetime::default(), move |address, url| {
-            use std::io::Write;
             if !super::accounts::fictional(address) {
                 return;
             }
@@ -38,13 +37,8 @@ impl GuestDelivery {
             } else {
                 "guest"
             };
-            let save = || -> std::io::Result<()> {
-                let mut file = tempfile::NamedTempFile::new_in(inbox.path())?;
-                file.write_all(url.as_bytes())?;
-                file.persist(inbox.path().join(format!("{address}.{suffix}")))?;
-                Ok(())
-            };
-            if save().is_err() {
+            let path = inbox.path().join(format!("{address}.{suffix}"));
+            if super::deliver_private(&path, url).is_err() {
                 eprintln!("Could not write the demo inbox.")
             }
         })
@@ -178,7 +172,7 @@ async fn submit(
 
 fn render(view: Tracking) -> Result<Response, StatusCode> {
     let items=view.items.iter().map(|item|context!{
-        name=>item.name.as_deref().unwrap_or("Item"),quantity=>item.thousandths/1000, price=>item.unit_price_minor
+        name=>item.name.as_deref().unwrap_or("Item"),quantity=>crate::pages::units(item.thousandths), price=>item.unit_price_minor
     }).collect::<Vec<_>>();
     let html=crate::pages::environment().render_named_str("tracking.html",
         r#"<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">

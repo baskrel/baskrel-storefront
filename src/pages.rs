@@ -161,3 +161,12 @@ pub fn render(
         template.render(data).expect("valid page context"),
     ))
 }
+
+pub(crate) fn units(n: i64) -> String {
+    if n % 1000 == 0 {
+        return (n / 1000).to_string();
+    }
+    format!("{}.{:03}", n / 1000, n % 1000)
+        .trim_end_matches('0')
+        .to_string()
+}

@@ -372,7 +372,7 @@ async fn ceremony(app: &Router, id: &str, step: &str, body: serde_json::Value) -
         .unwrap()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn passkey_requires_verified_enrollment_and_a_fresh_assertion() {
     use serde_json::json;
     use webauthn_authenticator_rs::{prelude::*, softpasskey::SoftPasskey};
@@ -392,6 +392,15 @@ async fn passkey_requires_verified_enrollment_and_a_fresh_assertion() {
         403
     );
     let one = login(&app, &rx, "register").await;
+    let abandoned = html(ceremony(&app, &one, "enroll", json!({})).await).await;
+    let expired = SoftPasskey::new(true)
+        .do_registration(origin.clone(), serde_json::from_str(&abandoned).unwrap())
+        .unwrap();
+    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    assert_eq!(
+        ceremony(&app, &one, "save", json!(expired)).await.status(),
+        403
+    );
     let challenge = html(ceremony(&app, &one, "enroll", json!({})).await).await;
     let response = key
         .do_registration(origin.clone(), serde_json::from_str(&challenge).unwrap())
@@ -399,6 +408,18 @@ async fn passkey_requires_verified_enrollment_and_a_fresh_assertion() {
     assert_eq!(
         ceremony(&app, &one, "save", json!(response)).await.status(),
         204
+    );
+    let challenge =
+        html(ceremony(&app, guest, "login", json!({"email":"ali@example.test"})).await).await;
+    let expired = key
+        .do_authentication(origin.clone(), serde_json::from_str(&challenge).unwrap())
+        .unwrap();
+    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    assert_eq!(
+        ceremony(&app, guest, "finish", json!(expired))
+            .await
+            .status(),
+        403
     );
     let challenge =
         html(ceremony(&app, guest, "login", json!({"email":"ali@example.test"})).await).await;
@@ -1014,14 +1035,13 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
     );
     let page = html(visit(&app, "/account", &ali, None).await).await;
     assert!(page.contains("company.orders.read"));
-    let mut tokens = vec![];
-    for scope in ["orders.read", "company.orders.read"] {
+    let mut authorize = async |scope: &str, page: &str| {
         let challenge = html(
             ceremony(
                 &app,
                 &ali,
                 "assistant",
-                json!({"scope":scope,"revision":revision(&page)}),
+                json!({"scope":scope,"revision":revision(page)}),
             )
             .await,
         )
@@ -1030,8 +1050,11 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
             .do_authentication(origin.clone(), serde_json::from_str(&challenge).unwrap())
             .unwrap();
         let grant = html(ceremony(&app, &ali, "approve", json!(assertion)).await).await;
-        let token =
-            std::fs::read_to_string(files.path().join(format!("assistant-{grant}"))).unwrap();
+        std::fs::read_to_string(files.path().join(format!("assistant-{grant}"))).unwrap()
+    };
+    let mut tokens = vec![];
+    for scope in ["orders.read", "company.orders.read"] {
+        let token = authorize(scope, &page).await;
         let data = html(tool(&app, &token, json!({"tool":"list"})).await).await;
         let page: serde_json::Value = serde_json::from_str(&data).unwrap();
         let ids: Vec<_> = page["orders"]
@@ -1128,10 +1151,20 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
             .status(),
         200
     );
+    let page = html(visit(&app, "/account", &ali, None).await).await;
+    let token = authorize("orders.read", &page).await;
+    assert_eq!(
+        tool(&app, &token, json!({"tool":"list"})).await.status(),
+        200
+    );
     companies::revoke_membership(&mut tx, store, 12, 1, 7, 3)
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    assert_eq!(
+        tool(&app, &token, json!({"tool":"list"})).await.status(),
+        403
+    );
     assert_eq!(
         visit(&app, "/account/orders/1003", &ali, None)
             .await
@@ -1166,6 +1199,17 @@ async fn company_switch_partitions_history_prices_and_stale_tabs() {
     let fresh = login(&app, &inbox, "recover").await;
     assert_signed_out(&app, &old, &stale).await;
     select(&fresh).await;
+    // A temporary database failure must not silently discard the buyer.
+    sqlx::query("ALTER SCHEMA baskrel_customer_accounts RENAME TO unavailable")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(visit(&app, former, &fresh, None).await.status(), 503);
+    sqlx::query("ALTER SCHEMA unavailable RENAME TO baskrel_customer_accounts")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(visit(&app, former, &fresh, None).await.status(), 200);
     let mut tx = conn.begin().await.unwrap();
     use baskrel_customer_accounts_postgres::{block_account, list_accounts};
     let account = list_accounts(&mut tx, store, None, None, None, 10)
@@ -1574,6 +1618,9 @@ async fn history_tools_require_passkey_consent_and_revoke_one_connection() {
     let files = std::sync::Arc::new(tempfile::tempdir().unwrap());
     let csv = include_bytes!("legacy.csv");
     let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    use sqlx::Connection;
+    let mut conn = db.connect().await.unwrap();
+    let store = db.core_store_id();
     let (tx, rx) = mpsc::channel();
     let mut accounts = Accounts::new(move |_, code| tx.send(code).unwrap());
     accounts.enable_assistants(&db, files.clone()).unwrap();
@@ -1587,6 +1634,14 @@ async fn history_tools_require_passkey_consent_and_revoke_one_connection() {
     )
     .unwrap();
     let ali = login(&app, &rx, "register").await;
+    let mut tx = conn.begin().await.unwrap();
+    let account =
+        baskrel_customer_accounts_postgres::list_accounts(&mut tx, store, None, None, None, 1)
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+    tx.commit().await.unwrap();
     let sam = login_as(&app, &rx, "register", "sam").await;
     purchase(&app, &ali, "mug").await;
     purchase(&app, &sam, "pack").await;
@@ -1613,7 +1668,7 @@ async fn history_tools_require_passkey_consent_and_revoke_one_connection() {
     };
     assert_eq!(start("company.orders.read").await.status(), 403);
     let mut tokens = vec![];
-    for _ in 0..2 {
+    for _ in 0..3 {
         let challenge = html(start("orders.read").await).await;
         let assertion = key
             .do_authentication(origin.clone(), serde_json::from_str(&challenge).unwrap())
@@ -1627,8 +1682,13 @@ async fn history_tools_require_passkey_consent_and_revoke_one_connection() {
                 .status(),
             403
         );
-        let token =
-            std::fs::read_to_string(files.path().join(format!("assistant-{grant}"))).unwrap();
+        let path = files.path().join(format!("assistant-{grant}"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+        }
+        let token = std::fs::read_to_string(path).unwrap();
         let active = html(visit(&app, "/account", &ali, None).await).await;
         assert!(active.contains(&format!("assistant-{grant}")) && !active.contains(&token));
         tokens.push((grant, token));
@@ -1680,5 +1740,27 @@ async fn history_tools_require_passkey_consent_and_revoke_one_connection() {
     assert_eq!(revoke(&sam).await, 403);
     assert_eq!(revoke(&ali).await, 303);
     assert_eq!(tool(&app, token, list.clone()).await.status(), 403);
-    assert_eq!(tool(&app, &tokens[1].1, list).await.status(), 200);
+    let access = async |i: usize| tool(&app, &tokens[i].1, list.clone()).await.status();
+    assert_eq!(access(1).await, 200);
+    sqlx::query("UPDATE baskrel_customer.grants SET expires_ms=issued_ms WHERE id=$1")
+        .bind(tokens[1].0.parse::<i64>().unwrap())
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(access(1).await, 403);
+    assert_eq!(access(2).await, 200);
+    let mut tx = conn.begin().await.unwrap();
+    baskrel_customer_accounts_postgres::block_account(
+        &mut tx,
+        store,
+        account.account_id,
+        account.revision,
+        None,
+        1,
+        std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(access(2).await, 403);
 }

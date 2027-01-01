@@ -26,6 +26,14 @@ mod guest;
 pub use guest::GuestDelivery;
 type Shared = Arc<Mutex<Store>>;
 
+fn deliver_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    file.write_all(contents.as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
 struct Store {
     accounts: Option<accounts::Accounts>,
     shop: Shop,
