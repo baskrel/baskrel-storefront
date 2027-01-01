@@ -8,5 +8,6 @@ publish = false
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "original-uri", "tokio"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["macros", "net", "rt"] }
 tower = { version = "0.5", features = ["util"] }
+uuid = { version = "1", features = ["v4"] }

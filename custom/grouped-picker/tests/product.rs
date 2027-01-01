@@ -10,13 +10,16 @@ impl Host for FakeHost {
         (id == "box").then(|| Product {
             name: "Gift box".into(),
             price: "$12.34".into(),
+            details: vec![],
             groups: vec![Group {
                 id: "gift".into(),
                 label: "Gift".into(),
+                progress: String::new(),
                 choices: vec![Choice {
                     id: "choice".into(),
                     label: "<script>alert('choice')</script>".into(),
                     max: 1,
+                    availability: String::new(),
                     groups: vec![],
                 }],
             }],

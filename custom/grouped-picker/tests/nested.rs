@@ -10,20 +10,25 @@ impl Host for NestedHost {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: "$15.00".into(),
+            details: vec![],
             groups: vec![Group {
                 id: "fruit".into(),
                 label: "Choose fruit".into(),
+                progress: String::new(),
                 choices: vec![Choice {
                     id: "apple".into(),
                     label: "Apple".into(),
                     max: 2,
+                    availability: String::new(),
                     groups: vec![Group {
                         id: "finish".into(),
                         label: "Choose a finish".into(),
+                        progress: String::new(),
                         choices: vec![Choice {
                             id: "spice".into(),
                             label: "Spice".into(),
                             max: 1,
+                            availability: String::new(),
                             groups: vec![],
                         }],
                     }],

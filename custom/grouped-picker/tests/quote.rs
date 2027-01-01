@@ -16,20 +16,25 @@ impl Host for QuoteHost {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: "$10.00".into(),
+            details: vec![],
             groups: vec![Group {
                 id: "fruit".into(),
                 label: "Fruit".into(),
+                progress: String::new(),
                 choices: vec![Choice {
                     id: "apple".into(),
                     label: "Apple".into(),
                     max: 2,
+                    availability: String::new(),
                     groups: vec![Group {
                         id: "finish".into(),
                         label: "Finish".into(),
+                        progress: String::new(),
                         choices: vec![Choice {
                             id: "spice".into(),
                             label: "Spice".into(),
                             max: 1,
+                            availability: String::new(),
                             groups: vec![],
                         }],
                     }],
@@ -54,6 +59,7 @@ impl Host for QuoteHost {
         Ok(Quote {
             product,
             token: "test".into(),
+            summary: vec!["Apple with Spice".into()],
         })
     }
 }
@@ -82,6 +88,8 @@ async fn re_quote_uses_nested_path_and_server_price_not_posted_amount() {
         .unwrap();
     let html = std::str::from_utf8(&body).unwrap();
     assert!(html.contains("$12.75"), "{html}");
+    assert!(html.contains("Reviewed selection"), "{html}");
+    assert!(html.contains("Apple with Spice"), "{html}");
     assert!(!html.contains("$0.01"), "{html}");
 }
 

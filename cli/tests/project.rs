@@ -120,8 +120,25 @@ fn new_project_workspace_builds_with_the_supplied_lockfile() {
             .join("locked/custom/grouped-picker/src/lib.rs")
             .is_file()
     );
+    assert!(
+        root.path()
+            .join("locked/custom/grouped-picker/examples/synthetic.rs")
+            .is_file()
+    );
+    assert!(
+        root.path()
+            .join("locked/tests/picker-browser.cjs")
+            .is_file()
+    );
     let output = Command::new("cargo")
-        .args(["+stable", "check", "--locked", "--offline", "--workspace"])
+        .args([
+            "+stable",
+            "check",
+            "--locked",
+            "--offline",
+            "--workspace",
+            "--all-targets",
+        ])
         .current_dir(root.path().join("locked"))
         .output()
         .unwrap();

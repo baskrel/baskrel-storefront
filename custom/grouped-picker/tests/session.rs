@@ -10,6 +10,7 @@ impl Host for SessionHost {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: format!("basket {}", session.0),
+            details: vec![],
             groups: vec![],
         })
     }
@@ -24,6 +25,7 @@ impl Host for SessionHost {
         Ok(Quote {
             product: self.product(session, id).ok_or("Not found")?,
             token: "test".into(),
+            summary: vec![],
         })
     }
 }

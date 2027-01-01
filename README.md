@@ -108,7 +108,7 @@ The container build includes `custom/` so Cargo can compile your feature crates.
 
 A shop made with `baskrel new` gets its own `AGENTS.md`. It says which files belong to the shop, how to add a feature under `custom/` and how to update by hand.
 
-Generated shops also include the experimental [grouped picker crate](custom/grouped-picker/README.md). It is not connected to the shop and cannot yet be used for orders.
+Generated shops also include the opt-in [grouped picker crate and synthetic example](custom/grouped-picker/README.md). It is not connected to the shop; a store must supply and secure its own authoritative host before using it for orders.
 
 Edit [page layouts](templates), [product artwork](src/product_art.rs), [import mapping](src/catalogue.rs), [checkout policy](src/shop.rs) and [HTTP routes](src/web.rs). [Baskrel Core](https://github.com/baskrel/baskrel) provides availability, money and quantity types, pinned in [Cargo.toml](Cargo.toml).
 

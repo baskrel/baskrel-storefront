@@ -1,8 +1,43 @@
-# Grouped picker (in progress)
+# Opt-in grouped picker
 
-This crate is an opt-in experiment, not a working grouped product picker.
-It is not connected to the default storefront, catalogue, cart or checkout.
-Do not use it for orders.
+This crate supplies a reusable grouped-product picker for an application that
+implements the `Host` contract below. It is not connected to the default
+storefront, catalogue, cart or checkout. The bundled synthetic host is a
+disposable demonstration, not a configured shop or a production commerce
+engine. Do not use the synthetic host for real orders.
+
+## Run the synthetic example
+
+From the workspace root, use a private build directory and start the example:
+
+```sh
+export CARGO_TARGET_DIR="$PWD/local/picker-target"
+cargo +stable run --locked -p baskrel-grouped-picker --example synthetic
+```
+
+Open the printed loopback URL. The process chooses its own temporary port,
+keeps separate in-memory carts, and discards everything when stopped. It has
+two synthetic fruit choices and a test-only `POST /control/price` endpoint that
+changes the displayed terms. It uses a same-origin check and local sessions
+only for the example; a real application must supply its own production
+security and persistence.
+
+For the automated browser scenario, first build the example, install the
+browser test dependencies as described in the workspace README, and run:
+
+```sh
+cargo +stable build --locked -p baskrel-grouped-picker --example synthetic
+export PICKER_SAMPLE="$CARGO_TARGET_DIR/debug/examples/synthetic"
+export SITE_CHROMIUM=/path/to/chromium
+node tests/picker-browser.cjs
+```
+
+The test starts and stops its own example process. It exercises two
+configurations, an edit, separate browser sessions, simultaneous retries,
+conflicts and changed-price reacceptance. It does not verify a Core-backed
+host, real stock, payments or checkout.
+
+## Connect an application
 
 An application may mount `router(Arc<dyn Host>)` under its own Axum router.
 The application must authenticate the shopper and insert an Axum
@@ -32,7 +67,15 @@ nonempty and unique among siblings; the path alternates group and choice IDs.
 Encoded paths are limited to 64 IDs and 4,096 bytes; longer paths can render
 but their submissions return HTTP 400, even when the quantity is zero.
 
-## Provisional cart contract
+The host supplies each group's requirement and progress text, each choice's
+availability text and maximum, and the price breakdown as label/value pairs.
+The picker disables a choice with maximum zero. The host must still validate
+all submitted choices; disabled HTML is not an authorization check. A
+successful `Quote` supplies a separate summary of the exact reviewed selection
+and price details, including any base, discounts and tax the host wants to
+show. The picker does not calculate any of those commerce values.
+
+## Cart contract
 
 `cart` must return only the current session's entries. The picker lists them
 at `GET /cart` with edit links. Product ID `cart` is reserved by this route.
@@ -64,8 +107,6 @@ The cart list and commit response are host projections, not a checkout.
 The host must revalidate at checkout. The route does not provide CSRF
 protection, persistence or production session management.
 
-The interface is provisional. It does not yet support progress, availability
-display, a production cart host or checkout revalidation. Trusted session
-context only scopes host calls; it does not by itself implement session
-isolation. The test hosts are synthetic; they are not a Core integration.
-Do not use this crate for orders.
+The crate does not provide a production cart host or checkout revalidation.
+Trusted session context only scopes host calls; it does not by itself
+implement session isolation. The example is not a Core integration.

@@ -70,6 +70,7 @@ dependencies = [
  "axum",
  "tokio",
  "tower",
+ "uuid",
 ]
 
 [[package]]

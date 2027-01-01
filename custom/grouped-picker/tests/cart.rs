@@ -13,6 +13,7 @@ impl Host for CartHost {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: "$12.00".into(),
+            details: vec![],
             groups: vec![],
         })
     }
@@ -27,6 +28,7 @@ impl Host for CartHost {
         Ok(Quote {
             product: self.product(session, id).unwrap(),
             token: "review-1".into(),
+            summary: vec![],
         })
     }
 
@@ -153,6 +155,7 @@ impl Host for EditHost {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: "$12.00".into(),
+            details: vec![],
             groups: vec![],
         })
     }
@@ -185,6 +188,7 @@ impl Host for EditHost {
         Ok(Quote {
             product: self.product(session, id).unwrap(),
             token: "review-edit-1".into(),
+            summary: vec![],
         })
     }
 
@@ -292,6 +296,7 @@ impl Host for ChangedHost {
         (id == "box").then(|| Product {
             name: "Box".into(),
             price: "$15.00".into(),
+            details: vec![],
             groups: vec![],
         })
     }
@@ -306,6 +311,7 @@ impl Host for ChangedHost {
         Ok(Quote {
             product: self.product(session, id).unwrap(),
             token: "old".into(),
+            summary: vec![],
         })
     }
 
@@ -319,6 +325,7 @@ impl Host for ChangedHost {
                 review: Quote {
                     product: self.product(session, id).unwrap(),
                     token: "new".into(),
+                    summary: vec![],
                 },
                 selections: vec![],
                 entry: None,

@@ -14,6 +14,8 @@ pub struct Choice {
     pub id: String,
     pub label: String,
     pub max: u32,
+    /// Host-provided availability text. A zero maximum disables this control.
+    pub availability: String,
     pub groups: Vec<Group>,
 }
 
@@ -21,6 +23,8 @@ pub struct Choice {
 pub struct Group {
     pub id: String,
     pub label: String,
+    /// Host-provided requirement and progress description.
+    pub progress: String,
     pub choices: Vec<Choice>,
 }
 
@@ -29,6 +33,8 @@ pub struct Group {
 pub struct Product {
     pub name: String,
     pub price: String,
+    /// Host-provided price breakdown, including any discounts and taxes.
+    pub details: Vec<(String, String)>,
     pub groups: Vec<Group>,
 }
 
@@ -42,6 +48,8 @@ pub struct Selection {
 pub struct Quote {
     pub product: Product,
     pub token: String,
+    /// Labels for the exact selection bound to this quote.
+    pub summary: Vec<String>,
 }
 
 /// The host's current editable entry projection.
@@ -215,7 +223,7 @@ async fn quote(
             &selections,
             "quote",
             None,
-            Some(&review.token),
+            Some(&review),
             entry,
         ))
         .into_response()),
@@ -261,7 +269,7 @@ async fn add(
         }
         CartResult::Changed { previous, review, selections, entry } => {
             let message = format!("Terms changed from {previous}. Review the new terms and accept again.");
-            Ok((StatusCode::CONFLICT, Html(render(&review.product, &selections, "quote", Some(&message), Some(&review.token), entry.as_deref()))).into_response())
+            Ok((StatusCode::CONFLICT, Html(render(&review.product, &selections, "quote", Some(&message), Some(&review), entry.as_deref()))).into_response())
         }
         CartResult::Conflict(error) => Ok((StatusCode::CONFLICT, Html(format!("<!doctype html><html lang=\"en\"><body><main><p role=\"alert\">{}</p></main></body></html>", escape(&error)))).into_response()),
     }
@@ -296,7 +304,7 @@ fn render(
     selections: &[Selection],
     action: &str,
     error: Option<&str>,
-    token: Option<&str>,
+    review: Option<&Quote>,
     entry: Option<&str>,
 ) -> String {
     let mut html = format!(
@@ -308,6 +316,13 @@ fn render(
     );
     if let Some(error) = error {
         html.push_str(&format!("<p role=\"alert\">{}</p>", escape(error)));
+    }
+    if !product.details.is_empty() {
+        html.push_str("<dl>");
+        for (label, value) in &product.details {
+            write!(html, "<dt>{}</dt><dd>{}</dd>", escape(label), escape(value)).unwrap();
+        }
+        html.push_str("</dl>");
     }
     if let Some(entry) = entry {
         html.push_str(&format!(
@@ -324,8 +339,13 @@ fn render(
         selections,
     );
     html.push_str("<button type=\"submit\">Update quote</button></form>");
-    if let Some(token) = token {
-        html.push_str(&format!("<p>Only the last reviewed choices will be saved. Update the quote to review changes.</p><form method=\"post\" action=\"add\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button type=\"submit\">Accept reviewed choices</button></form>", escape(token)));
+    if let Some(review) = review {
+        html.push_str("<section aria-labelledby=\"review-title\"><h2 id=\"review-title\">Reviewed selection</h2><ul>");
+        for label in &review.summary {
+            write!(html, "<li>{}</li>", escape(label)).unwrap();
+        }
+        html.push_str("</ul><p>Only the last reviewed choices will be saved. Update the quote to review changes.</p>");
+        html.push_str(&format!("<form method=\"post\" action=\"add\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button type=\"submit\">Accept reviewed choices</button></form></section>", escape(&review.token)));
     }
     html.push_str("</main></body></html>");
     html
@@ -341,8 +361,9 @@ fn render_groups(
     for group in groups {
         path.push(group.id.clone());
         html.push_str(&format!(
-            "<fieldset><legend>{}</legend>",
-            escape(&group.label)
+            "<fieldset><legend>{}</legend><p>{}</p>",
+            escape(&group.label),
+            escape(&group.progress)
         ));
         for choice in &group.choices {
             path.push(choice.id.clone());
@@ -360,9 +381,11 @@ fn render_groups(
                 .find(|selection| selection.path == *path)
                 .map_or(0, |selection| selection.quantity);
             html.push_str(&format!(
-                "<div><label for=\"choice-{id}\">{}</label> <input id=\"choice-{id}\" name=\"{name}\" type=\"number\" min=\"0\" max=\"{}\" value=\"{value}\"></div>",
+                "<div><label for=\"choice-{id}\">{}</label> <input id=\"choice-{id}\" name=\"{name}\" type=\"number\" min=\"0\" max=\"{}\" value=\"{value}\" aria-describedby=\"choice-info-{id}\"{}><span id=\"choice-info-{id}\">{}</span></div>",
                 escape(&choice.label),
-                choice.max
+                choice.max,
+                if choice.max == 0 { " disabled" } else { "" },
+                escape(&choice.availability)
             ));
             render_groups(html, &choice.groups, next_id, path, selections);
             path.pop();
