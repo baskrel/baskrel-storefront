@@ -249,12 +249,12 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 [[package]]
 name = "baskrel-access"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 
 [[package]]
 name = "baskrel-cart"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "baskrel-pricing",
  "baskrel-tax",
@@ -265,7 +265,7 @@ dependencies = [
 [[package]]
 name = "baskrel-catalog"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "baskrel-pricing",
  "baskrel-values",
@@ -275,12 +275,22 @@ dependencies = [
 [[package]]
 name = "baskrel-companies"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
+
+[[package]]
+name = "baskrel-companies-postgres"
+version = "0.45.0"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
+dependencies = [
+ "baskrel-companies",
+ "sha2 0.11.3",
+ "sqlx",
+]
 
 [[package]]
 name = "baskrel-customer-accounts-postgres"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "baskrel-postgres",
  "baskrel-values",
@@ -293,7 +303,7 @@ dependencies = [
 [[package]]
 name = "baskrel-orders"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "baskrel-cart",
  "baskrel-tax",
@@ -303,11 +313,12 @@ dependencies = [
 [[package]]
 name = "baskrel-orders-postgres"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "baskrel-access",
  "baskrel-cart",
  "baskrel-companies",
+ "baskrel-companies-postgres",
  "baskrel-customer-accounts-postgres",
  "baskrel-orders",
  "baskrel-pricing",
@@ -324,7 +335,7 @@ dependencies = [
 [[package]]
 name = "baskrel-postgres"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "sqlx",
 ]
@@ -332,7 +343,7 @@ dependencies = [
 [[package]]
 name = "baskrel-pricing"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "baskrel-values",
 ]
@@ -344,6 +355,8 @@ dependencies = [
  "axum",
  "baskrel-cart",
  "baskrel-catalog",
+ "baskrel-companies",
+ "baskrel-companies-postgres",
  "baskrel-customer-accounts-postgres",
  "baskrel-orders",
  "baskrel-orders-postgres",
@@ -368,7 +381,7 @@ dependencies = [
 [[package]]
 name = "baskrel-tax"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "baskrel-values",
  "num-bigint",
@@ -377,7 +390,7 @@ dependencies = [
 [[package]]
 name = "baskrel-values"
 version = "0.45.0"
-source = "git+https://github.com/baskrel/baskrel.git?rev=cade1bed2f93679ea1199a8e04d34ecd4c95535d#cade1bed2f93679ea1199a8e04d34ecd4c95535d"
+source = "git+https://github.com/baskrel/baskrel.git?rev=6f841dc137b9ea1c535656af6aae7775b6be83ed#6f841dc137b9ea1c535656af6aae7775b6be83ed"
 dependencies = [
  "serde",
 ]

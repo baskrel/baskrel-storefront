@@ -101,6 +101,7 @@ fn new_delivers_a_verified_project_with_an_independent_git_history() {
     assert_eq!(created["products"], 0);
     let project = root.path().join("camp");
     assert!(project.join("local/verified").is_file());
+    assert!(project.join("src/web/accounts/companies.rs").is_file());
     assert!(project.join("baskrel.toml").is_file());
     let git = Command::new("git")
         .current_dir(&project)
@@ -504,6 +505,8 @@ fn known_name(shop: &Path, text: &str) -> bool {
         "local_only" => has("src/web.rs", "fn local_only("),
         "baskrel-cart"
         | "baskrel-catalog"
+        | "baskrel-companies"
+        | "baskrel-companies-postgres"
         | "baskrel-customer-accounts-postgres"
         | "baskrel-orders"
         | "baskrel-orders-postgres"

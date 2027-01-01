@@ -33,6 +33,7 @@ pub(crate) fn run_sql<T: Send, F: Future<Output = Result<T, String>>>(
 }
 
 pub struct Database {
+    pub(crate) companies: bool,
     bin: PathBuf,
     data: PathBuf,
     socket: TempDir,
@@ -140,6 +141,7 @@ impl Database {
             .arg(options)
             .args(["-w", "-t", "15", "start"]))?;
         let mut db = Self {
+            companies: false,
             bin,
             data,
             socket,
@@ -162,6 +164,18 @@ impl Database {
                 .map_err(|e| e.to_string())
         })?;
         Ok(db)
+    }
+
+    /// Enable existing store-approved memberships, without enrolling anyone.
+    pub fn enable_companies(&mut self) -> Result<(), String> {
+        run_sql(|| async {
+            let mut conn = self.connect().await.map_err(|e| e.to_string())?;
+            baskrel_companies_postgres::migrate(&mut conn)
+                .await
+                .map_err(|e| e.to_string())
+        })?;
+        self.companies = true;
+        Ok(())
     }
 
     pub async fn connect(&self) -> Result<PgConnection, sqlx::Error> {
@@ -250,7 +264,7 @@ impl Database {
         order: &Quote,
         buyer: Option<baskrel_orders_postgres::BuyerSession>,
     ) -> Result<(), String> {
-        run_sql(|| self.accept(number, pickup, order, buyer, None)).map(|_| ())
+        run_sql(|| self.accept(number, pickup, order, buyer, None, None)).map(|_| ())
     }
 
     pub(crate) fn record_guest(
@@ -261,7 +275,7 @@ impl Database {
         contact: baskrel_values::ContactDetails,
         lifetime: Option<baskrel_orders_postgres::guest::Lifetime>,
     ) -> Result<Option<baskrel_orders_postgres::guest::Delivery>, String> {
-        run_sql(|| self.accept(number, pickup, order, None, Some((contact, lifetime))))
+        run_sql(|| self.accept(number, pickup, order, None, Some((contact, lifetime)), None))
     }
 
     pub fn restore(&self, products: &mut [Product]) -> Result<u64, String> {

@@ -18,7 +18,7 @@ Shared Baskrel files, which a newer starter may change:
 - `src/`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
 - `Cargo.toml`, `Cargo.lock` and `custom/README.md`
 - The Dockerfile, container build exclusions and Compose service definition
-- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-customer-accounts-postgres`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax` and `baskrel-values`
+- All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-companies`, `baskrel-companies-postgres`, `baskrel-customer-accounts-postgres`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax` and `baskrel-values`
 
 Never hand edit Baskrel Core or its downloaded source, a migration that has already been applied, or a version or revision pin.
 
@@ -51,7 +51,7 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 
 - A feature's tables go in a separate `store` schema, never in `public`. Its migrations live in `custom/<feature>/migrations/`. Never edit one that has been applied. Add another.
 - The starter does not yet run feature migrations or give features a database connection. Explain this and agree on the wiring before adding storage.
-- Do not write to `pickup_orders` directly. `Database::record` bypasses guest email storage and tracking. Keep the PostgreSQL guest checkout path through `Database::record_guest`. For signed-in checkout use `Database::record_for` with a trusted `BuyerSession` from server authentication, never from the checkout form. Use `Database::restore` to rebuild stock once from the journal.
+- Do not write to `pickup_orders` directly. `Database::record` bypasses guest email storage and tracking. Keep the PostgreSQL guest checkout path through `Database::record_guest`. For signed-in checkout pass the reviewed purchase and a trusted `BuyerSession` from server authentication to the acceptance transaction, never from the checkout form. `Database::record_for` is for personal purchases only. Use `Database::restore` to rebuild stock once from the journal.
 - When adapting `templates/checkout.html`, preserve the required `email` field under `guest` and the optional `tracking` checkbox under `guest` and `tracking`. Use fictional addresses. Never log guest links or request bodies.
 
 For Podman or Docker, follow the README. The standalone image always runs the disposable sample. Compose uses this shop’s settings and keeps orders in a separate PostgreSQL volume. Rebuild after changing feature crates. Keep private files out of the build context.
@@ -150,6 +150,8 @@ There is no update command and no automatic merge. Take these steps in order and
    ```
 
    Copy `templates/account.html` from the fresh shop if missing. The binary embeds it even when accounts are disabled. If it already exists, merge the order navigation, filters and purchase list. Merge the responsive list and card styles from `assets/shop.css` and the optional account links from the base and receipt templates. Preserve your own theme. Include `src/web/accounts/history.rs` in the shared source changes.
+
+   Include `src/web/accounts/companies.rs` even when companies are disabled. Merge the company selector in `templates/account.html` and the company label in `templates/base.html`. Before enabling company shopping, review “Shop for a company” in [the README](README.md).
 
    Merge the fresh `templates/checkout.html` guest section into your checkout form. Keep the required `email` field under `guest`, even when tracking is unavailable, and the optional `tracking` checkbox inside its own condition. PostgreSQL guest checkout returns HTTP 400 without an email. Test with `guest@example.test`.
 

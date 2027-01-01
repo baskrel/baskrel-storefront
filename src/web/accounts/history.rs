@@ -91,7 +91,12 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
     let email = buyer.and_then(|b| store.accounts.as_ref()?.email(b));
     let mut items = Vec::new();
     let mut next = None;
+    let mut companies = Vec::new();
     if let (Some(db), Some(buyer)) = (&store.database, buyer) {
+        match choices(db, buyer) {
+            Ok(choices) => companies = choices.into_iter().map(|c| c.id).collect(),
+            Err(code) => return code.into_response(),
+        }
         let mut after = None;
         if let Some(f) = &mut filters
             && let Some(token) = f.after.take()
@@ -125,6 +130,7 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
                 ..Default::default()
             },
         };
+        let session = store.browsers[&id].context(session);
         let result = crate::database::run_sql(|| async {
             let mut conn = db.connect().await.map_err(|e| e.to_string())?;
             let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
@@ -168,6 +174,6 @@ fn account(state: &Shared, headers: &HeaderMap, mut filters: Option<Filters>) ->
     render(
         &mut store,
         id,
-        Page::Account(context! {email,counter,history,orders,filters,items,next}),
+        Page::Account(context! {email,counter,history,orders,filters,items,next,companies}),
     )
 }

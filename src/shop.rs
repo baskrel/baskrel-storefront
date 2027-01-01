@@ -11,10 +11,20 @@ pub struct Shop {
 
 #[derive(Default, Clone)]
 pub struct Cart {
+    pub(crate) purchase: Option<baskrel_companies::Purchase>,
     items: BTreeMap<String, u32>,
 }
 
 impl Cart {
+    pub(crate) fn price(&self, cents: i64) -> i64 {
+        // Demo agreements 1 and 2: 10% and 20% off, half up per unit.
+        let percent = match self.purchase.and_then(|p| p.terms()).map(|t| t.id) {
+            Some(1) => 90,
+            Some(2) => 80,
+            _ => 100,
+        };
+        ((i128::from(cents) * percent + 50) / 100) as i64
+    }
     pub fn quantity(&self, sku: &str) -> u32 {
         self.items.get(sku).copied().unwrap_or(0)
     }
@@ -137,7 +147,7 @@ impl Shop {
         let mut total = Money::from_minor(0, "CAD");
         for (sku, &qty) in &cart.items {
             let product = self.product(sku)?;
-            let amount = Money::from_minor(product.price_cents, "CAD")
+            let amount = Money::from_minor(cart.price(product.price_cents), "CAD")
                 .per(sku)
                 .total(
                     Quantity::from_thousandths(i64::from(qty) * 1000, sku),

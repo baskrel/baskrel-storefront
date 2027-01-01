@@ -7,6 +7,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub struct Session {
+    pub company: Option<crate::accounts::Selection>,
+    parked: std::collections::HashMap<Option<(u64, u64)>, Cart>,
     pub(crate) continuation: Option<crate::accounts::Continuation>,
     pub signed_in_at: Option<tokio::time::Instant>,
     pub buyer: Option<crate::accounts::Buyer>,
@@ -19,6 +21,8 @@ impl Default for Session {
     fn default() -> Self {
         // Old tabs must stay stale even if a restart creates a new cart with the same edits.
         Self {
+            company: None,
+            parked: Default::default(),
             continuation: None,
             signed_in_at: None,
             buyer: None,
@@ -78,6 +82,21 @@ impl Receipt {
 }
 
 impl Session {
+    pub fn select(&mut self, company: Option<crate::accounts::Selection>) {
+        let key = |c: crate::accounts::Selection| (c.id, c.member);
+        self.parked
+            .insert(self.company.map(key), std::mem::take(&mut self.cart));
+        self.cart = self.parked.remove(&company.map(key)).unwrap_or_default();
+        self.company = company;
+        self.cart.purchase = company.and_then(|c| c.purchase);
+        self.continuation = None;
+        self.receipt = None;
+        self.revision = Uuid::new_v4();
+    }
+    pub fn context(&self, buyer: BuyerSession) -> baskrel_orders_postgres::BuyerContext {
+        self.company
+            .map_or_else(|| buyer.into(), |c| buyer.company(c.id, c.member))
+    }
     pub fn change(&mut self, shop: &Shop, form: Change, action: Action) -> Result<(), Error> {
         if self.revision != form.revision {
             return Err(Error::Stale);

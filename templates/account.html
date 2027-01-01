@@ -5,6 +5,19 @@
   <h1>{% if orders %}Orders{% else %}My account{% endif %}</h1>
   {% if email %}
   {% if history %}
+  {% if companies %}
+  <form method="post" action="/account/context">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <label>Shopping for
+      <select name="company">
+        <option value="0"{% if not company %} selected{% endif %}>Personal</option>
+        {% for id in companies %}<option value="{{ id }}"{% if company == id %} selected{% endif %}>Company {{ id }}</option>{% endfor %}
+      </select>
+    </label>
+    <button>Switch</button>
+  </form>
+  {% if history_only %}<p>You can view past purchases. Shopping is unavailable for this company.</p>{% endif %}
+  {% endif %}
   <nav aria-label="My account">
     <a href="/account"{% if not orders %} aria-current="page"{% endif %}>Overview</a>
     <a href="/account/orders"{% if orders %} aria-current="page"{% endif %}>Orders</a>

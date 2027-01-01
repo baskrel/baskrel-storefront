@@ -6,6 +6,11 @@ fn account_demo_rejects_external_catalogues() {
     let result = run(root.path(), &["account-demo", "products.csv"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("account-demo [--live]"));
+    let result = run(root.path(), &["account-shop", "--live", "--companies"]);
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("account-shop [--companies] [--live]")
+    );
 }
 use std::{
     fs,
