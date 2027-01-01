@@ -48,6 +48,7 @@ mcp/check.mjs
 mcp/package-lock.json
 mcp/package.json
 migrations/001_orders.sql
+migrations/002_store.sql
 src/assets.rs
 src/catalogue.rs
 src/database.rs

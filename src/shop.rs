@@ -70,7 +70,7 @@ impl Product {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Line {
     pub sku: String,
     pub name: String,
@@ -79,7 +79,7 @@ pub struct Line {
     pub subtotal_cents: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Quote {
     pub lines: Vec<Line>,
     pub available: bool,

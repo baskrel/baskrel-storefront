@@ -46,7 +46,15 @@ Choose one command. Podman needs a Compose provider such as `podman-compose`.
 
 Open the printed URL once the service starts. Headless shops open at `/products.json`. Edit `templates/` and `assets/` on the host for live updates. After changing the catalogue or settings, run the stop command and start again.
 
-Compose keeps PostgreSQL in a project volume separate from native `local/pgdata`. Keep the same engine and Compose project name across restarts. The journal restores orders and stock for the exact catalogue bytes. Changing the CSV selects a separate history. Carts and browser sessions end on restart. Removing the volume with `down -v` deletes the saved orders and stock changes. This setup is for local development.
+Compose keeps PostgreSQL in a project volume separate from native `local/pgdata`. Keep the same engine and Compose project name across restarts. Carts and browser sessions end on restart. Removing the volume with `down -v` deletes the saved orders and stock changes. This setup is for local development.
+
+### Keep orders across catalogue edits
+
+Each PostgreSQL cluster identifies one shop. Use a fresh cluster for an unrelated shop. `import-demo` stays in memory. For durable shops, keep each SKU stable, including case. Never reuse it for a different item. CSV stock is opening stock plus replenishments, **before** local sales. Each restart deducts saved purchases from that baseline. Removed items incur no deduction until their SKU returns. If sales exceed stock, correct the baseline before restarting.
+
+**Upgrade:** Stop the shop and back up its entire `local/pgdata` or Compose volume, configuration and original CSV together. Before the first `dev` or `verify --init`, select the exact CSV bytes for the legacy history to carry forward. Migration 002 stops if orders exist but none match. Other histories remain archived, even if you later select their CSV. The journal reserves their numbers and resolves receipts by original CSV fingerprint and number. Neither field grants customer access.
+
+**Rollback:** Stop the shop and restore the matching backup with the previous binary and PostgreSQL major version. Older binaries split stock by CSV and cannot safely write to the upgraded journal. Restoring the backup loses subsequent writes; retain a separate copy for reconciliation.
 
 ## Create a store with the CLI
 
@@ -132,7 +140,7 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 export SITE_CHROMIUM=/path/to/chromium
 node tests/browser.cjs
 node tests/dev.cjs
-cargo +stable test --locked --test commands --test database -- --ignored
+cargo +stable test --locked --lib --test commands --test database -- --ignored
 ```
 
 The original code is [MIT licensed](LICENSE). Keep the [WooCommerce license and notices](fixtures/LICENSE-WooCommerce.txt) with the sample.
