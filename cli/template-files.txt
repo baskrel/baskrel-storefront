@@ -35,6 +35,16 @@ assets/vneck-blue.svg
 assets/vneck-green.svg
 assets/vneck-red.svg
 custom/README.md
+custom/grouped-picker/Cargo.toml
+custom/grouped-picker/README.md
+custom/grouped-picker/examples/synthetic.rs
+custom/grouped-picker/src/lib.rs
+custom/grouped-picker/tests/cart.rs
+custom/grouped-picker/tests/details.rs
+custom/grouped-picker/tests/nested.rs
+custom/grouped-picker/tests/product.rs
+custom/grouped-picker/tests/quote.rs
+custom/grouped-picker/tests/session.rs
 compose.yaml
 docs/storefront.png
 fixtures/LICENSE-WooCommerce.txt
@@ -95,4 +105,5 @@ tests/legacy.csv
 tests/package-lock.json
 tests/package.json
 tests/pickup.rs
+tests/picker-browser.cjs
 tests/storefront.rs

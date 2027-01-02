@@ -56,7 +56,7 @@ Each PostgreSQL cluster identifies one shop. Use a fresh cluster for an unrelate
 
 Opening a durable shop also applies Core’s account and order migrations. New checkouts save the accepted order, purchased names and pickup receipt in one transaction. Only the pickup journal drives stock restoration. Existing receipts stay in the journal without an inferred buyer or a second stock deduction.
 
-Account migration `0006_counter_privacy.sql` stores receipt preferences with the counter directory entry. Existing entries start aging at migration. Order migration `0026_pending_counter.sql` preserves published assignments but keeps new unsettled selections out of history. Older migrators reject these versions.
+[Account migration `0006_counter_privacy.sql`](https://github.com/baskrel/baskrel/blob/9f360f313d9ad3bce472695c2ec3d194da1d6f30/crates/baskrel-customer-accounts-postgres/migrations/0006_counter_privacy.sql) stores receipt preferences with the counter directory entry. Existing entries start aging at migration. [Order migration `0026_pending_counter.sql`](https://github.com/baskrel/baskrel/blob/9f360f313d9ad3bce472695c2ec3d194da1d6f30/crates/baskrel-orders-postgres/migrations/0026_pending_counter.sql) preserves published assignments but keeps new unsettled selections out of [history](https://github.com/baskrel/baskrel/blob/9f360f313d9ad3bce472695c2ec3d194da1d6f30/crates/baskrel-orders-postgres/src/buyers.rs#L30). Older migrators reject these versions.
 
 **Rollback:** Stop the shop and restore the matching backup with the previous binary and PostgreSQL major version. Older binaries may split stock by CSV or write receipts without Core orders. Restoring the backup loses subsequent writes; retain a separate copy for reconciliation and reapply later erasures before reopening.
 
@@ -205,13 +205,13 @@ Include `templates/purchase.html` and `src/web/accounts/purchase.rs` even when a
 
 ### Try private guest tracking
 
-Guest email is saved with the order in PostgreSQL. Memory demos need no email. Only `account-shop` offers tracking out of the box. Stay signed out, use `ali@example.test` and select **Send a private tracking link**. Open the URL in `ali@example.test.guest` in the temporary inbox. For replacement, open `ali@example.test.verify` and confirm. These files hold the latest message of each kind and disappear when the preview stops. Keep the inbox private.
+Guest email is saved with the order in PostgreSQL. Memory demos need no email. Only `account-shop` offers tracking out of the box. Stay signed out, use `ali@example.test` and select **Send a private tracking link**. Open the URL in `ali@example.test.guest` in the temporary inbox. To request a replacement, enter the original email on the tracking page and select **Request replacement**. Then open `ali@example.test.verify` and confirm. These files hold the latest message of each kind and disappear when the preview stops. Keep the inbox private.
 
 To use another local delivery double, attach `axum::Extension(web::GuestDelivery::new(Default::default(), callback))` to the PostgreSQL shop router with `.layer(...)`. The callback receives the original fictional address and a private URL after commit. Never log either. Pass `baskrel_orders_postgres::guest::Lifetime` with a positive day count to change the 30-day default. See the [disposable checkout test](tests/storefront.rs).
 
 The latest receipt still opens in the original browser. Anyone with the link can see only this purchase’s original items, totals, payment progress, status and shipment count. The code after `#` stays out of HTTP request URLs. Without JavaScript, paste it into **Private code**. Never log request bodies.
 
-To replace an expired link, open it and enter the original email. Confirm the latest verification message within 15 minutes. A new link goes to the original mailbox and the old one stops working. Erasure revokes links and pending verification. Registration does not claim guest orders. Older binaries reject Core orders migration `0025`. When restoring a backup, revoke restored links and proofs before allowing reads.
+To replace an expired link, open it, enter the original email and select **Request replacement**. Confirm the latest [verification message within 15 minutes](https://github.com/baskrel/baskrel/blob/9f360f313d9ad3bce472695c2ec3d194da1d6f30/crates/baskrel-orders-postgres/src/guest.rs#L123-L150). A new link goes to the original mailbox and the old one stops working. Erasure revokes links and pending verification. Registration does not claim guest orders. Older binaries reject [Core orders migration `0025`](https://github.com/baskrel/baskrel/blob/9f360f313d9ad3bce472695c2ec3d194da1d6f30/crates/baskrel-orders-postgres/migrations/0025_guest_tracking.sql). When restoring a backup, revoke restored links and proofs before allowing reads.
 
 When updating a theme, copy the `guest` section of [checkout.html](templates/checkout.html) into the checkout form. Keep `email` required only for guests in PostgreSQL and render the optional `tracking` checkbox only when enabled. A missing or invalid guest email returns 400. Retries ignore email case and surrounding whitespace. A different valid normalized address or a change to the tracking choice makes the retry stale (409).
 
@@ -226,6 +226,8 @@ Without those tools, new projects use memory and report that choice. An existing
 The container build includes `custom/` so Cargo can compile your feature crates. Keep private data and exports under `local/`, outside the build context. Rebuild after changing Rust code.
 
 A shop made with `baskrel new` gets its own `AGENTS.md`. It says which files belong to the shop, how to add a feature under `custom/` and how to update by hand.
+
+Generated shops also include the opt-in [grouped picker crate and synthetic example](custom/grouped-picker/README.md). It is not connected to the shop; a store must supply and secure its own authoritative host before using it for orders.
 
 Edit [page layouts](templates), [product artwork](src/product_art.rs), [import mapping](src/catalogue.rs), [checkout policy](src/shop.rs) and [HTTP routes](src/web.rs). [Baskrel Core](https://github.com/baskrel/baskrel) provides availability, money and quantity types, pinned in [Cargo.toml](Cargo.toml).
 

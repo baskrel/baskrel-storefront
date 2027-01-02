@@ -1,0 +1,13 @@
+[package]
+name = "baskrel-grouped-picker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "original-uri", "tokio"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "net", "rt"] }
+tower = { version = "0.5", features = ["util"] }
+uuid = { version = "1", features = ["v4"] }

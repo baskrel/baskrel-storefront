@@ -315,6 +315,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "baskrel-grouped-picker"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "tokio",
+ "tower",
+ "uuid",
+]
+
+[[package]]
 name = "baskrel-oauth"
 version = "0.45.0"
 source = "git+https://github.com/baskrel/baskrel.git?rev=9f360f313d9ad3bce472695c2ec3d194da1d6f30#9f360f313d9ad3bce472695c2ec3d194da1d6f30"
