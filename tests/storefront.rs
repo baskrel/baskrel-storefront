@@ -111,6 +111,234 @@ async fn visit(app: &Router) -> (String, String) {
 }
 
 #[tokio::test]
+#[ignore = "uses disposable PostgreSQL"]
+async fn guest_checkout_needs_email_and_tracking_is_optional() {
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    let app = web::configured(
+        catalogue::import(csv).unwrap(),
+        "Local",
+        false,
+        false,
+        Some(db),
+        1001,
+        axum::Router::new(),
+    );
+    let (cookie, start) = visit(&app).await;
+    let add = format!("revision={start}&sku=mug&quantity=1");
+    request(&app, "/cart/add", &cookie, Some(&add)).await;
+    let token = revision(request(&app, "/checkout", &cookie, None).await).await;
+    let form = format!("revision={token}&pickup=morning");
+    assert_eq!(
+        request(&app, "/checkout", &cookie, Some(&form))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let form = format!("{form}&email=guest%40example.org");
+    assert_eq!(
+        request(&app, "/checkout", &cookie, Some(&form))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        request(&app, "/orders/1001", &cookie, None).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, "/orders/1001", "", None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+#[ignore = "uses disposable PostgreSQL"]
+async fn private_links_use_fragments_and_do_not_transfer_the_browser_receipt() {
+    use baskrel_orders_postgres::guest::{Guest, Lifetime};
+    use sqlx::Connection;
+    let root = tempfile::tempdir().unwrap();
+    let csv = include_bytes!("legacy.csv");
+    let db = baskrel_storefront::database::Database::open(root.path(), csv).unwrap();
+    let (send, mail) = std::sync::mpsc::channel();
+    let mut conn = db.connect().await.unwrap();
+    let store = db.core_store_id();
+    let delivery = web::GuestDelivery::new(Lifetime(1.try_into().unwrap()), move |address, url| {
+        assert_eq!(address, "guest@example.test");
+        send.send(url.to_owned()).unwrap();
+    });
+    let app = web::configured(
+        catalogue::import(csv).unwrap(),
+        "Local",
+        false,
+        false,
+        Some(db),
+        1001,
+        axum::Router::new(),
+    )
+    .layer(axum::Extension(delivery));
+    let (cookie, start) = visit(&app).await;
+    request(
+        &app,
+        "/cart/add",
+        &cookie,
+        Some(&format!("revision={start}&sku=mug&quantity=1")),
+    )
+    .await;
+    let token = revision(request(&app, "/checkout", &cookie, None).await).await;
+    let form = format!("revision={token}&pickup=morning&email=guest%40example.test&tracking=true");
+    for _ in 0..2 {
+        assert_eq!(
+            request(&app, "/checkout", &cookie, Some(&form))
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+    }
+    let url = mail.try_recv().unwrap();
+    for changed in [
+        form.replace("guest%40", "other%40"),
+        form.replace("tracking=true", "tracking=false"),
+    ] {
+        assert_eq!(
+            request(&app, "/checkout", &cookie, Some(&changed))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+    }
+    assert!(mail.try_recv().is_err());
+    let (path, secret) = url.split_once('#').unwrap();
+    assert_eq!(path, "http://127.0.0.1:4317/guest/1001");
+    let landing = request(&app, "/guest/1001", "", None).await;
+    assert_eq!(landing.headers()[header::REFERRER_POLICY], "same-origin");
+    let landing =
+        String::from_utf8(to_bytes(landing.into_body(), 65536).await.unwrap().to_vec()).unwrap();
+    assert!(!landing.contains(secret) && !landing.contains("Travel mug"));
+    assert_eq!(
+        request(&app, "/orders/1001", "", None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let track = format!("secret={secret}");
+    let guest = Guest { store, id: 1001 };
+    let mut tx = conn.begin().await.unwrap();
+    let order = baskrel_orders_postgres::get_order_summary(&mut tx, store, 1001)
+        .await
+        .unwrap()
+        .unwrap();
+    let deadline = order.accepted_ms + 86_400_000;
+    assert!(
+        guest
+            .track(&mut tx, secret, || deadline - 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        guest
+            .track(&mut tx, secret, || deadline)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(
+        request(&app, "/guest/1002", "", Some(&track))
+            .await
+            .status(),
+        404
+    );
+    // Model a fractional line from a Core checkout outside the integer-only shop.
+    sqlx::query("UPDATE baskrel_orders.quote_lines SET thousandths=505 WHERE order_id=1001 AND thousandths IS NOT NULL")
+        .execute(&mut conn).await.unwrap();
+    let response = request(&app, "/guest/1001", "", Some(&track)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let html = String::from_utf8(
+        to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("0.505 × Travel mug") && html.contains("$18.00"));
+    assert!(!html.contains(secret) && !html.contains("example.test"));
+    let recovery = "/guest/1001/recover";
+    for address in ["other", "guest"] {
+        assert_eq!(
+            request(
+                &app,
+                recovery,
+                "",
+                Some(&format!("email={address}%40example.test"))
+            )
+            .await
+            .status(),
+            StatusCode::ACCEPTED
+        );
+    }
+    let proof = mail.try_recv().unwrap();
+    assert!(mail.try_recv().is_err());
+    let (path, proof) = proof.split_once('#').unwrap();
+    assert!(path.ends_with("/guest/1001/replace"));
+    assert_eq!(
+        request(
+            &app,
+            "/guest/1001/replace",
+            "",
+            Some(&format!("secret={proof}"))
+        )
+        .await
+        .status(),
+        StatusCode::ACCEPTED
+    );
+    let replacement = mail.try_recv().unwrap();
+    let replacement = replacement.split_once('#').unwrap().1;
+    assert_eq!(
+        request(&app, "/guest/1001", "", Some(&track))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
+    let mut tx = conn.begin().await.unwrap();
+    assert!(
+        guest
+            .track(&mut tx, replacement, || now + 86_400_000)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.commit().await.unwrap();
+    let track = format!("secret={replacement}");
+    assert_eq!(
+        request(&app, "/guest/1001", "", Some(&track))
+            .await
+            .status(),
+        200
+    );
+    let mut tx = conn.begin().await.unwrap();
+    baskrel_orders_postgres::erase_order_personal_data(
+        &mut tx,
+        store,
+        None,
+        Some("guest@example.test"),
+        now,
+        now,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        request(&app, "/guest/1001", "", Some(&track))
+            .await
+            .status(),
+        404
+    );
+}
+
+#[tokio::test]
 async fn checkout_from_a_previous_run_cannot_confirm_an_unrelated_new_cart() {
     let old = demo();
     let (first, start) = visit(&old).await;
@@ -130,6 +358,47 @@ async fn checkout_from_a_previous_run_cannot_confirm_an_unrelated_new_cart() {
         StatusCode::CONFLICT
     );
     assert_eq!(read_json(&new, "/stock?sku=pack").await["online"], 6);
+}
+
+#[tokio::test]
+async fn changing_buyer_invalidates_immediate_receipt_and_duplicate_confirmation() {
+    let app = demo();
+    let (cookie, start) = visit(&app).await;
+    let add = format!("sku=mug&quantity=1&revision={start}");
+    request(&app, "/cart/add", &cookie, Some(&add)).await;
+    let revision = revision(request(&app, "/checkout", &cookie, None).await).await;
+    let confirm = format!("revision={revision}&pickup=morning");
+    let signed_in = app
+        .clone()
+        .layer(axum::Extension(baskrel_orders_postgres::BuyerSession {
+            store: 1,
+            account: 2,
+            revision: 1,
+        }));
+    for _ in 0..2 {
+        assert_eq!(
+            request(&signed_in, "/checkout", &cookie, Some(&confirm))
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+    }
+    assert_eq!(
+        request(&signed_in, "/orders/1001", &cookie, None)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, "/orders/1001", &cookie, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, "/checkout", &cookie, Some(&confirm))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
 }
 
 #[tokio::test]

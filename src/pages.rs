@@ -36,7 +36,8 @@ struct Listing<'a> {
 }
 
 fn listing<'a>(product: &'a Product, session: &Session) -> Listing<'a> {
-    let stock = product.stock();
+    let mut stock = product.stock();
+    stock.unit_price_cents = session.cart.price(stock.unit_price_cents);
     Listing {
         remaining: stock
             .online
@@ -47,14 +48,18 @@ fn listing<'a>(product: &'a Product, session: &Session) -> Listing<'a> {
 }
 
 pub enum Page {
+    Account(minijinja::Value),
+    Purchase(minijinja::Value),
     Catalogue(Search),
     Product(String),
     Cart,
-    Checkout,
-    Receipt(u64),
+    Checkout { guest: bool, tracking: bool },
+    Receipt(u64, Option<baskrel_orders_postgres::BuyerSession>),
 }
 
 pub const TEMPLATES: &[(&str, &str)] = &[
+    ("account.html", include_str!("../templates/account.html")),
+    ("purchase.html", include_str!("../templates/purchase.html")),
     ("base.html", include_str!("../templates/base.html")),
     (
         "catalogue.html",
@@ -68,11 +73,12 @@ pub const TEMPLATES: &[(&str, &str)] = &[
 ];
 
 pub struct Views {
+    accounts: bool,
     name: String,
     embedded: Option<Environment<'static>>,
 }
 
-pub fn templates(dev: bool, name: &str) -> Views {
+pub fn templates(dev: bool, name: &str, accounts: bool) -> Views {
     let embedded = (!dev).then(|| {
         let mut env = environment();
         for &(name, source) in TEMPLATES {
@@ -82,6 +88,7 @@ pub fn templates(dev: bool, name: &str) -> Views {
         env
     });
     Views {
+        accounts,
         name: name.to_owned(),
         embedded,
     }
@@ -91,7 +98,9 @@ pub fn environment() -> Environment<'static> {
     let mut env = Environment::new();
     env.add_filter("art", assets::illustration);
     env.add_filter("cad", |cents: i64| {
-        format!("${}.{:02}", cents / 100, cents % 100)
+        let sign = if cents < 0 { "−" } else { "" };
+        let n = cents.unsigned_abs();
+        format!("{sign}${}.{:02}", n / 100, n % 100)
     });
     env
 }
@@ -103,8 +112,10 @@ pub fn render(
     session: &Session,
 ) -> Result<(StatusCode, String), Error> {
     let cart = shop.quote(&session.cart)?;
-    let shared = context! { cart, revision => session.revision, shop_name => &views.name };
+    let shared = context! { cart, company=>session.company.map(|c|c.id),history_only=>session.company.is_some_and(|c|c.purchase.is_none()), revision => session.revision, shop_name => &views.name, accounts => views.accounts, signed_in => session.buyer.is_some() };
     let (name, data) = match page {
+        Page::Account(account) => ("account.html", context! {..account,..shared}),
+        Page::Purchase(data) => ("purchase.html", context! {..data,..shared}),
         Page::Catalogue(search) => {
             let query = search.q.trim().to_lowercase();
             let categories: BTreeSet<_> =
@@ -128,13 +139,15 @@ pub fn render(
             )
         }
         Page::Cart => ("cart.html", shared),
-        Page::Checkout if cart.lines.is_empty() => return Err(Error::EmptyCart),
-        Page::Checkout => ("checkout.html", shared),
-        Page::Receipt(number) => {
+        Page::Checkout { .. } if cart.lines.is_empty() => return Err(Error::EmptyCart),
+        Page::Checkout { guest, tracking } => {
+            ("checkout.html", context! {guest,tracking, ..shared})
+        }
+        Page::Receipt(number, buyer) => {
             let order = session
                 .receipt
                 .as_ref()
-                .filter(|receipt| receipt.number == number)
+                .filter(|receipt| receipt.number == number && receipt.matches(buyer))
                 .ok_or(Error::UnknownItem)?;
             ("receipt.html", context! { order, ..shared })
         }
@@ -147,4 +160,13 @@ pub fn render(
         StatusCode::OK,
         template.render(data).expect("valid page context"),
     ))
+}
+
+pub(crate) fn units(n: i64) -> String {
+    if n % 1000 == 0 {
+        return (n / 1000).to_string();
+    }
+    format!("{}.{:03}", n / 1000, n % 1000)
+        .trim_end_matches('0')
+        .to_string()
 }

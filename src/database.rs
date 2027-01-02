@@ -17,11 +17,35 @@ use tempfile::TempDir;
 pub const MISSING: &str =
     "A shop needs PostgreSQL. Install the PostgreSQL server tools or start it with Compose.";
 
+mod acceptance;
+pub(crate) use acceptance::Cad;
+
+// The synchronous checkout callback must finish before the in-memory cart
+// changes. Run SQLx outside the caller's (possibly current-thread) runtime.
+pub(crate) fn run_sql<T: Send, F: Future<Output = Result<T, String>>>(
+    task: impl FnOnce() -> F + Send,
+) -> Result<T, String> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| e.to_string())?
+                    .block_on(task())
+            })
+            .join()
+            .map_err(|_| "Database worker failed")?
+    })
+}
+
 pub struct Database {
+    pub(crate) companies: bool,
     bin: PathBuf,
     data: PathBuf,
     socket: TempDir,
     catalogue: String,
+    store_id: uuid::Uuid,
 }
 
 pub fn tools() -> Option<PathBuf> {
@@ -75,6 +99,10 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 
 impl Database {
     pub fn open(root: &Path, csv: &[u8]) -> Result<Self, String> {
+        // sqlx always reads PGOPTIONS and has no way to clear it.
+        if env::var_os("PGOPTIONS").is_some() {
+            return Err("Unset PGOPTIONS before starting the shop.".into());
+        }
         let bin = tools().ok_or(MISSING)?;
         let data = std::path::absolute(root)
             .map_err(|e| e.to_string())?
@@ -121,31 +149,37 @@ impl Database {
             .arg("-o")
             .arg(options)
             .args(["-w", "-t", "15", "start"]))?;
-        let db = Self {
+        let mut db = Self {
+            companies: false,
             bin,
             data,
             socket,
             catalogue: format!("{:x}", Sha256::digest(csv)),
+            store_id: uuid::Uuid::nil(),
         };
         db.query(include_str!("../migrations/001_orders.sql"), &[])?;
+        db.store_id = db
+            .query(include_str!("../migrations/002_store.sql"), &[])?
+            .trim()
+            .parse()
+            .map_err(|_| "Invalid store identity")?;
+        run_sql(|| async {
+            let mut conn = db.connect().await.map_err(|e| e.to_string())?;
+            baskrel_customer_accounts_postgres::migrate(&mut conn)
+                .await
+                .map_err(|e| e.to_string())?;
+            baskrel_orders_postgres::migrate(&mut conn)
+                .await
+                .map_err(|e| e.to_string())
+        })?;
         Ok(db)
     }
 
     /// Bring every feature's tables up to date, then share a pool with their routes.
     pub async fn migrate_features(&self) -> Result<PgPool, String> {
-        // sqlx always reads PGOPTIONS and has no way to clear it.
-        if env::var_os("PGOPTIONS").is_some() {
-            return Err("Unset PGOPTIONS before starting the shop.".into());
-        }
-        // Set everything else that sqlx would take from the environment.
-        let options = PgConnectOptions::new_without_pgpass()
-            .socket(self.socket.path())
-            .port(5432)
-            .username("baskrel")
-            .database("postgres")
-            .ssl_mode(PgSslMode::Disable);
         self.query("CREATE SCHEMA IF NOT EXISTS store;", &[])?;
-        let mut db = PgConnection::connect_with(&options)
+        let mut db = self
+            .connect()
             .await
             .map_err(|e| format!("Could not connect features to the database: {e}"))?;
         features::migrate(&mut db)
@@ -154,7 +188,60 @@ impl Database {
         db.close().await.map_err(|e| e.to_string())?;
         Ok(PgPoolOptions::new()
             .max_connections(5)
-            .connect_lazy_with(options))
+            .connect_lazy_with(self.options()))
+    }
+
+    /// Enable existing store-approved memberships, without enrolling anyone.
+    pub fn enable_companies(&mut self) -> Result<(), String> {
+        run_sql(|| async {
+            let mut conn = self.connect().await.map_err(|e| e.to_string())?;
+            baskrel_companies_postgres::migrate(&mut conn)
+                .await
+                .map_err(|e| e.to_string())
+        })?;
+        self.companies = true;
+        Ok(())
+    }
+
+    pub async fn connect(&self) -> Result<PgConnection, sqlx::Error> {
+        PgConnection::connect_with(&self.options()).await
+    }
+
+    /// Set everything sqlx would otherwise take from the environment.
+    pub(crate) fn options(&self) -> PgConnectOptions {
+        PgConnectOptions::new_without_pgpass()
+            .socket(self.socket.path())
+            .port(5432)
+            .username("baskrel")
+            .database("postgres")
+            .ssl_mode(PgSslMode::Disable)
+    }
+
+    /// Core keys are positive signed bigints. Each private cluster has one shop.
+    pub fn core_store_id(&self) -> u64 {
+        ((self.store_id.as_u128() as u64) & i64::MAX as u64).max(1)
+    }
+
+    pub fn store_id(&self) -> uuid::Uuid {
+        self.store_id
+    }
+
+    /// Original CSV fingerprint for references issued in this run.
+    pub fn catalogue(&self) -> &str {
+        &self.catalogue
+    }
+
+    /// Trusted journal lookup, including archived histories. Not proof of ownership.
+    pub fn receipt(&self, catalogue: &str, number: u64) -> Result<Option<Quote>, String> {
+        let row = self.query(
+            "SELECT receipt FROM pickup_orders WHERE catalogue=:'key' AND number=:'number';",
+            &[("key", catalogue.into()), ("number", number.to_string())],
+        )?;
+        row.lines()
+            .next()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| e.to_string())
     }
 
     fn query(&self, sql: &str, params: &[(&str, String)]) -> Result<String, String> {
@@ -194,18 +281,38 @@ impl Database {
     }
 
     pub fn record(&self, number: u64, pickup: &str, order: &Quote) -> Result<(), String> {
-        let receipt = serde_json::to_string(order).map_err(|e| e.to_string())?;
-        self.query("INSERT INTO pickup_orders (catalogue,number,pickup,receipt) VALUES (:'catalogue', :'number', :'pickup', :'receipt');",
-        &[("number",number.to_string()),("pickup",pickup.to_owned()),("receipt",receipt)])?;
-        Ok(())
+        self.record_for(number, pickup, order, None)
+    }
+
+    /// Supply only a server-authenticated session. Core rechecks it at acceptance.
+    pub fn record_for(
+        &self,
+        number: u64,
+        pickup: &str,
+        order: &Quote,
+        buyer: Option<baskrel_orders_postgres::BuyerSession>,
+    ) -> Result<(), String> {
+        run_sql(|| self.accept(number, pickup, order, buyer, None, None)).map(|_| ())
+    }
+
+    pub(crate) fn record_guest(
+        &self,
+        number: u64,
+        pickup: &str,
+        order: &Quote,
+        contact: baskrel_values::ContactDetails,
+        lifetime: Option<baskrel_orders_postgres::guest::Lifetime>,
+    ) -> Result<Option<baskrel_orders_postgres::guest::Delivery>, String> {
+        run_sql(|| self.accept(number, pickup, order, None, Some((contact, lifetime)), None))
     }
 
     pub fn restore(&self, products: &mut [Product]) -> Result<u64, String> {
+        // Reserve archived numbers too: a later import can reuse their CSV fingerprint.
         let data = self.query(
-            "SELECT COALESCE(MAX(number),1000)+1 FROM pickup_orders WHERE catalogue=:'catalogue';
+            "SELECT COALESCE(MAX(number),1000)+1 FROM pickup_orders;
             SELECT line->>'sku', SUM((line->>'quantity')::bigint)
             FROM pickup_orders, jsonb_array_elements(receipt->'lines') AS line
-            WHERE catalogue=:'catalogue' GROUP BY line->>'sku';",
+            WHERE store_id IS NOT NULL GROUP BY line->>'sku';",
             &[],
         )?;
         let mut lines = data.lines();
@@ -215,10 +322,10 @@ impl Database {
             .ok_or("Invalid order sequence")?;
         for line in lines {
             let (sku, qty) = line.split_once('|').ok_or("Invalid order history")?;
-            let item = products
-                .iter_mut()
-                .find(|p| p.sku == sku)
-                .ok_or("Unknown SKU in order history")?;
+            let Some(item) = products.iter_mut().find(|p| p.sku == sku) else {
+                // A removed SKU may return on a later import.
+                continue;
+            };
             let sold = qty
                 .parse::<u32>()
                 .map_err(|_| "Invalid quantity in history")?;
@@ -240,5 +347,66 @@ impl Drop for Database {
         {
             eprintln!("Could not stop the development database: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        catalogue,
+        shop::{Cart, Shop},
+    };
+
+    #[test]
+    #[ignore = "uses disposable PostgreSQL"]
+    fn upgrade_activates_only_the_selected_legacy_history() {
+        let root = tempfile::tempdir().unwrap();
+        let csv = include_bytes!("../tests/legacy.csv");
+        let shop = Shop::new(catalogue::import(csv).unwrap());
+        let mut cart = Cart::default();
+        shop.add(&mut cart, "mug", 1).unwrap();
+        // Recreate a pre-upgrade database with two independent #1001 receipts.
+        {
+            let db = Database::open(root.path(), csv).unwrap();
+            db.query(
+                "ALTER TABLE pickup_orders DROP COLUMN store_id;
+                      DROP TABLE storefront_identity;",
+                &[],
+            )
+            .unwrap();
+            for key in [&db.catalogue[..], "other"] {
+                db.query(
+                    "INSERT INTO pickup_orders(catalogue,number,pickup,receipt)
+                          VALUES (:'key',1001,'morning',:'quote');",
+                    &[
+                        ("key", key.into()),
+                        (
+                            "quote",
+                            serde_json::to_string(&shop.quote(&cart).unwrap()).unwrap(),
+                        ),
+                    ],
+                )
+                .unwrap();
+                shop.add(&mut cart, "mug", 1).unwrap();
+            }
+        }
+        assert!(Database::open(root.path(), b"unknown").is_err());
+        let db = Database::open(root.path(), csv).unwrap();
+        let mut products = catalogue::import(csv).unwrap();
+        assert_eq!(db.restore(&mut products).unwrap(), 1002);
+        assert_eq!(products[0].on_hand, 2);
+        assert_eq!(
+            db.receipt(db.catalogue(), 1001)
+                .unwrap()
+                .unwrap()
+                .total_cents,
+            1800
+        );
+        assert_eq!(
+            db.receipt("other", 1001).unwrap().unwrap().total_cents,
+            3600
+        );
+        assert!(db.receipt("missing", 1001).unwrap().is_none());
     }
 }

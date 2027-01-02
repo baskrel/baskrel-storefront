@@ -20,6 +20,8 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Select stable Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - name: Check the importer, store and checkout
         run: |
           cargo +stable fmt --all --check
@@ -37,10 +39,19 @@ jobs:
           export SITE_CHROMIUM="$(command -v google-chrome)"
           test -x "$SITE_CHROMIUM"
           node tests/browser.cjs
+          node tests/accounts.cjs
           node tests/dev.cjs
+      - name: Exercise the synthetic Grouped Product picker
+        run: |
+          export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+          cargo +stable build --locked -p baskrel-grouped-picker --example synthetic
+          export PICKER_SAMPLE="$CARGO_TARGET_DIR/debug/examples/synthetic"
+          export SITE_CHROMIUM="$(command -v google-chrome)"
+          test -x "$SITE_CHROMIUM"
+          node tests/picker-browser.cjs
       - name: Verify PostgreSQL persistence and project generation
         run: |
-          cargo +stable test --locked --test commands --test database --test features -- --ignored
+          cargo +stable test --locked --lib --test commands --test database --test features --test storefront --test accounts -- --ignored --test-threads=1
           cargo +stable fmt --manifest-path cli/Cargo.toml --all --check
           cargo +stable clippy --manifest-path cli/Cargo.toml --locked --all-targets -- -D warnings
           cargo +stable test --manifest-path cli/Cargo.toml --locked
@@ -48,6 +59,14 @@ jobs:
           export SITE_CHROMIUM="$(command -v google-chrome)"
           node tests/generate.cjs
           node --test tests/custom.cjs
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Check the disposable storefront in Docker
         run: |
           docker build -t baskrel-storefront .

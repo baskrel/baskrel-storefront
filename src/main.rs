@@ -130,6 +130,91 @@ impl Store {
 async fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [op, rest @ ..] if op == "account-demo" || op == "account-shop" => {
+            let companies =
+                op == "account-shop" && rest.first().is_some_and(|arg| arg == "--companies");
+            let rest = if companies { &rest[1..] } else { rest };
+            let assistants =
+                op == "account-shop" && rest.first().is_some_and(|arg| arg == "--assistants");
+            let rest = if assistants { &rest[1..] } else { rest };
+            let live = match rest {
+                [] => false,
+                [flag] if flag == "--live" => true,
+                _ => {
+                    let mode = if op == "account-shop" {
+                        "account-shop [--companies] [--assistants]"
+                    } else {
+                        "account-demo"
+                    };
+                    return Err(format!("Usage: baskrel-storefront {mode} [--live]"));
+                }
+            };
+            if in_container() {
+                return Err("Run the account demo on a native loopback host.".into());
+            }
+            let project = if op == "account-shop" {
+                let project = Project::load()?;
+                if project.headless {
+                    return Err("Accounts are disabled in headless projects.".into());
+                }
+                if Path::new("local").is_symlink() {
+                    return Err("Refusing symlinked database storage".into());
+                }
+                Some(project)
+            } else {
+                None
+            };
+            let listener = bind().await?;
+            let inbox = std::sync::Arc::new(tempfile::tempdir().map_err(|e| e.to_string())?);
+            let tracking = web::GuestDelivery::inbox(inbox.clone());
+            println!("Demo inbox: {}", inbox.path().display());
+            let files = inbox.clone();
+            let deliver = move |email: &str, code: uuid::Uuid| {
+                if fs::write(inbox.path().join(email), code.to_string()).is_err() {
+                    eprintln!("Could not write the demo inbox.")
+                }
+            };
+            let (app, mode) = if let Some(project) = project {
+                let input = project.source()?;
+                let mut products = if input.is_empty() {
+                    vec![]
+                } else {
+                    catalogue::import(&input)?
+                };
+                let mut db = Database::open(Path::new("local/account-shop"), &input)?;
+                if companies {
+                    db.enable_companies()?;
+                }
+                let next = db.restore(&mut products)?;
+                let mut accounts = baskrel_storefront::accounts::Accounts::new(deliver);
+                if assistants {
+                    accounts.enable_assistants(&db, files)?;
+                }
+                (
+                    web::account_shop_with_accounts(
+                        products,
+                        &project.name,
+                        live,
+                        db,
+                        next,
+                        accounts,
+                    )?
+                    .layer(axum::Extension(tracking)),
+                    "PostgreSQL account shop",
+                )
+            } else {
+                let accounts = baskrel_storefront::accounts::Accounts::new(deliver);
+                (
+                    web::account_demo(catalogue::import(DEMO)?, live, false, accounts),
+                    "disposable account demo",
+                )
+            };
+            println!("Open http://localhost:4317/ ({mode})");
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown())
+                .await
+                .map_err(|e| e.to_string())
+        }
         [op, path] if op == "check-import" => {
             let (_, info) = project::inspect(&project::read(Path::new(path))?)?;
             println!("{info}");

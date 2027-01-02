@@ -8,10 +8,22 @@ description = "A local Rust storefront with a WooCommerce CSV demo catalogue"
 repository = "https://github.com/baskrel/baskrel-storefront"
 
 [dependencies]
-baskrel-catalog = { git = "https://github.com/baskrel/baskrel.git", rev = "a33e9002679b1bc63a9f74f95989f833881165f9" }
-baskrel-values = { git = "https://github.com/baskrel/baskrel.git", rev = "a33e9002679b1bc63a9f74f95989f833881165f9" }
+base64 = "0.23"
+baskrel-oauth = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-customer-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-cart = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-catalog = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-companies = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-companies-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-customer-accounts-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-orders = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-orders-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30", features = ["assistant", "payments"] }
+baskrel-tax = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+baskrel-values = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+webauthn-rs = { version = "0.6.3", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 csv = "1.4"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 minijinja = { version = "2", features = ["urlencode"] }
 serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate"] }
@@ -24,6 +36,9 @@ tempfile = "3"
 sha2 = "0.10"
 
 [dev-dependencies]
+baskrel-payments-postgres = { git = "https://github.com/baskrel/baskrel.git", rev = "9f360f313d9ad3bce472695c2ec3d194da1d6f30" }
+tokio = { version = "1", features = ["test-util"] }
+webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
 tower = { version = "0.5", features = ["util"] }
 
 [workspace]
