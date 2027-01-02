@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push cancels a pull request's older run. Each main push has its own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   demo:
     runs-on: ubuntu-latest
@@ -22,6 +27,11 @@ jobs:
           package-manager-cache: false
       - name: Select stable Rust
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            cli -> target
       - name: Check the importer, store and checkout
         run: |
           cargo +stable fmt --all --check
@@ -58,6 +68,28 @@ jobs:
           cargo +stable build --manifest-path cli/Cargo.toml --locked
           export SITE_CHROMIUM="$(command -v google-chrome)"
           node tests/generate.cjs
+
+  generated-shop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Select stable Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target/generated-shop
+            cli -> target
+      - name: Follow a new shop's instructions to add a feature
+        run: |
+          cargo +stable build --manifest-path cli/Cargo.toml --locked
           node --test tests/custom.cjs
 
   container:
