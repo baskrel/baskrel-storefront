@@ -6,7 +6,7 @@ This is a local development store made from the Baskrel starter. `baskrel-starte
 
 The shop's own files, yours to change:
 
-- `custom/` holds new features.
+- `custom/` holds new features, and `src/features.rs` connects the ones with their own tables or routes.
 - `templates/` and `assets/` hold the pages, styles and artwork.
 - `baskrel.toml` holds the shop name, catalogue choice and headless setting.
 - `local/` holds private data, including native database files and imported catalogues. Git ignores it. Never publish it.
@@ -15,7 +15,7 @@ Compose keeps its PostgreSQL orders volume outside the shop folder. The native p
 
 Shared Baskrel files, which a newer starter may change:
 
-- `src/`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
+- `src/` except `src/features.rs`, `migrations/`, `tests/`, `mcp/` and `fixtures/`
 - `Cargo.toml`, `Cargo.lock` and `custom/README.md`
 - The Dockerfile, container build exclusions and Compose service definition
 - All Baskrel Core dependencies pinned together in `Cargo.toml`: `baskrel-cart`, `baskrel-catalog`, `baskrel-companies`, `baskrel-companies-postgres`, `baskrel-customer-accounts-postgres`, `baskrel-customer-postgres`, `baskrel-oauth`, `baskrel-orders`, `baskrel-orders-postgres`, `baskrel-tax`, `baskrel-values` and the test dependency `baskrel-payments-postgres`
@@ -35,7 +35,8 @@ Do not create any other kind of folder in `custom/`. Write the feature and its t
 Keep the wiring into shared files minimal:
 
 1. Add one line under `[dependencies]` in `Cargo.toml`: `<feature> = { path = "custom/<feature>" }`.
-2. Call the feature from the one place in `src/` that needs it. Merge any routes in `src/web.rs` before the `local_only` layer, so the loopback checks cover them.
+2. Connect tables and routes in `src/features.rs`, as shown in [Store data](#store-data). The loopback checks cover those routes, in headless shops too.
+3. Call any other behaviour, such as a stock rule, from the one place in `src/` that needs it.
 
 Only after all dependencies and wiring are in place, refresh `Cargo.lock`:
 
@@ -49,8 +50,69 @@ The feature crate cannot depend on the shop crate. Pass it the values it needs. 
 
 ## Store data
 
-- A feature's tables go in a separate `store` schema, never in `public`. Its migrations live in `custom/<feature>/migrations/`. Never edit one that has been applied. Add another.
-- The starter does not yet run feature migrations or give features a database connection. Explain this and agree on the wiring before adding storage.
+Every shop needs PostgreSQL. The starter runs each feature's migrations when the shop starts, then shares one connection pool with their routes. If a migration fails, the shop stops and leaves saved orders alone.
+
+To give a feature its own tables:
+
+1. Add `axum` and `sqlx` to the feature's `Cargo.toml`, copying `sqlx`'s line from the shop's. Use `axum = { version = "0.8", default-features = false }` plus the features you need.
+2. Put numbered SQL files in `custom/<feature>/migrations/`, such as `0001_notes.sql`. Create every table in the `store` schema, never in `public`.
+3. Add `custom/<feature>/build.rs`. Without it, Cargo does not notice a new migration and the shop silently runs without it.
+
+   ```rust
+   fn main() {
+       println!("cargo:rerun-if-changed=migrations");
+   }
+   ```
+
+4. Give the feature these two functions. Name the history table after the feature, using underscores.
+
+   ```rust
+   use axum::{Router, extract::State, http::StatusCode, routing::get};
+   use sqlx::{PgConnection, PgPool, migrate::MigrateError};
+
+   pub async fn migrate(db: &mut PgConnection) -> Result<(), MigrateError> {
+       sqlx::migrate!()
+           .dangerous_set_table_name("store._example_migrations")
+           .run(db)
+           .await
+   }
+
+   pub fn routes(pool: PgPool) -> Router {
+       Router::new().route("/", get(first_note)).with_state(pool)
+   }
+
+   async fn first_note(State(pool): State<PgPool>) -> Result<String, StatusCode> {
+       sqlx::query_scalar("SELECT note FROM store.example_notes ORDER BY id LIMIT 1")
+           .fetch_one(&pool)
+           .await
+           .map_err(|_| StatusCode::NOT_FOUND)
+   }
+   ```
+
+5. Call both from `src/features.rs`. Nest the routes under a path of their own. Two features with the same path stop the shop at startup.
+
+   ```rust
+   use axum::Router;
+   use sqlx::{PgConnection, PgPool, migrate::MigrateError};
+
+   pub async fn migrate(db: &mut PgConnection) -> Result<(), MigrateError> {
+       example::migrate(db).await?;
+       Ok(())
+   }
+
+   pub fn routes(pool: PgPool) -> Router {
+       Router::new().nest("/example", example::routes(pool))
+   }
+   ```
+
+Then follow these rules:
+
+- Never edit or remove a migration that has been applied. Add another.
+- Never write to or lock `pickup_orders` or Baskrel Core's tables from a feature. Checkout blocks the shop's only thread while it saves, so a conflicting lock would hang the shop.
+- A feature cannot save in the same transaction as an order. Say so before promising it.
+- The `account-demo` and `account-shop` previews do not run features.
+- Escape any stored text a feature puts in HTML. Inline styles and scripts are blocked.
+- Put tests that need the shop's database in `tests/<feature>.rs`. Keep the app in scope until the response arrives, because it owns the database. `tests/features.rs` already checks that every registered migration applies.
 - Do not write to `pickup_orders` directly. `Database::record` bypasses guest email storage and tracking. Keep the PostgreSQL guest checkout path through `Database::record_guest`. For signed-in checkout pass the reviewed purchase and a trusted `BuyerSession` from server authentication to the acceptance transaction, never from the checkout form. `Database::record_for` is for personal purchases only. Use `Database::restore` to rebuild stock once from the journal.
 - When adapting `templates/checkout.html`, preserve the required `email` field under `guest` and the optional `tracking` checkbox under `guest` and `tracking`. Use fictional addresses. Never log guest links or request bodies.
 
@@ -62,7 +124,7 @@ Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on al
 
 ## Set up and run
 
-1. Check Git and stable Rust via rustup. Ask before installing system software.
+1. Check Git, stable Rust via rustup and the PostgreSQL server tools. Ask before installing system software.
 2. Run `baskrel doctor --json --non-interactive`, then keep `baskrel dev --json --non-interactive` running in a separate terminal. Without the CLI use `cargo +stable run --locked -- verify` and `cargo +stable run --locked -- dev`.
 3. Wait for your own process to report its URL. If port 4317 is busy, leave the existing service alone and do not query it.
 4. Read the current products, then report the URL, product count and storage mode:
@@ -87,6 +149,7 @@ Start a behavior change with a failing test, in the feature's crate where possib
 cargo +stable fmt --all --check
 cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 cargo +stable test --locked --workspace
+cargo +stable test --locked --test features -- --ignored
 cargo +stable run --locked -- verify
 ```
 
@@ -143,7 +206,7 @@ There is no update command and no automatic merge. Take these steps in order and
    cd <shop>
    ```
 
-5. **Bring over shared changes.** From your shop folder, not the fresh one, compare the shared files and review every difference. Apply changes only to your shop. `git diff` exits with code 1 when files differ, which is not a failure. For example:
+5. **Bring over shared changes.** From your shop folder, not the fresh one, compare the shared files and review every difference. Apply changes only to your shop. Keep your own `src/features.rs`. Copy the fresh one only if your shop has none. `git diff` exits with code 1 when files differ, which is not a failure. For example:
 
    ```sh
    git diff --no-index src ../<fresh-shop>/src

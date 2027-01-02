@@ -25,7 +25,7 @@ docker build -t baskrel-storefront .
 docker run --rm -p 127.0.0.1:4317:4317 baskrel-storefront
 ```
 
-**Keep `BASKREL_CONTAINER` unset on native hosts.** The image sets `BASKREL_CONTAINER=1` to listen on `0.0.0.0:4317` inside the container, including for disposable demos. Publish only to `127.0.0.1:4317` as shown above. Avoid host networking. In this mode `dev` requires project settings and PostgreSQL tools, uses `/var/lib/postgresql/data/pgdata` and refuses to fall back to in-memory orders.
+**Keep `BASKREL_CONTAINER` unset on native hosts.** The image sets `BASKREL_CONTAINER=1` to listen on `0.0.0.0:4317` inside the container, including for disposable demos. Publish only to `127.0.0.1:4317` as shown above. Avoid host networking. In this mode `dev` requires project settings and PostgreSQL tools and uses `/var/lib/postgresql/data/pgdata`.
 
 These run commands serve the sample and theme embedded at build time. Use [Compose](#keep-a-local-shop-with-compose) for your project’s catalogue and live edits.
 
@@ -64,7 +64,7 @@ Opening a durable shop also applies Core’s account and order migrations. New c
 
 The commands below create an **empty shop**. For the [sample](#try-the-official-woocommerce-sample), add `--demo` to the creation command. For a local export, use `--import /path/products.csv`.
 
-Use Git and [stable Rust via rustup](https://rustup.rs/). Install the CLI once from the public GitHub repository. The first build downloads public dependencies.
+Use Git, [stable Rust via rustup](https://rustup.rs/) and the [PostgreSQL server tools](#local-storage). Install the CLI once from the public GitHub repository. The first build downloads public dependencies.
 
 ```sh
 cargo +stable install --locked --git https://github.com/baskrel/baskrel-storefront.git baskrel
@@ -86,7 +86,7 @@ Open [the storefront](http://127.0.0.1:4317/) once the server prints its URL. Ed
 | `baskrel new my-store` | Create a Git project with an empty catalogue and check local storage. Expect zero products and `checkout=no_stock`. Existing directories are left alone. |
 | `baskrel new blank --empty` | Explicitly select the default empty catalogue. |
 | `baskrel new sample --demo` | Start with the bundled WooCommerce sample. |
-| `baskrel new api --headless` | Serve only the read-only catalogue and stock endpoints. Works with any catalogue, including `--demo`. |
+| `baskrel new api --headless` | Serve the read-only catalogue and stock endpoints without the storefront pages. Routes you register in `src/features.rs` are served too. Works with any catalogue, including `--demo`. |
 | `baskrel new custom --import /path/products.csv` | Validate a local export and keep a copy under the ignored `local/` directory. |
 | `baskrel doctor` | Check prerequisites, configuration and the source catalogue. Exercise checkout on a disposable copy when stock is available. |
 | `baskrel check --core ../baskrel REVISION` | Run [Core's store check](https://github.com/baskrel/baskrel/tree/main/tools/store-check) from a Core clone you trust, comparing the pinned revision with `REVISION`. Unlike `doctor`, it does not read your products. |
@@ -217,15 +217,15 @@ When updating a theme, copy the `guest` section of [checkout.html](templates/che
 
 ## Local storage
 
-For native development on Unix, install the matching PostgreSQL client and server tools before setup to keep orders. The project uses a private cluster under `local/pgdata`. Development uses a temporary Unix socket. No existing database credentials or running server are needed. The same catalogue and session rules apply as in [Compose](#keep-a-local-shop-with-compose).
+Every shop needs PostgreSQL. For native development on macOS or Linux, install the matching client and server tools before setup. On Windows use [Compose](#keep-a-local-shop-with-compose) or WSL. The project uses a private cluster under `local/pgdata`. Development uses a temporary Unix socket. No existing database credentials or running server are needed. The same catalogue and session rules apply as in [Compose](#keep-a-local-shop-with-compose).
 
-Without those tools, new projects use memory and report that choice. An existing database requires its tools. To try a disposable copy of the sample at any time, stop your preview and run `cargo +stable run --locked -- import-demo`. This mode uses embedded assets and resets on restart.
+Without those tools, `new`, `dev` and `doctor` stop and tell you what to install. Unset `PGOPTIONS` too: `new`, `dev` and `account-shop` refuse to start with it, while `doctor` never opens the database and still passes. To try a disposable copy of the sample at any time, stop your preview and run `cargo +stable run --locked -- import-demo`. This mode uses embedded assets and resets on restart.
 
 ## Make it yours
 
 The container build includes `custom/` so Cargo can compile your feature crates. Keep private data and exports under `local/`, outside the build context. Rebuild after changing Rust code.
 
-A shop made with `baskrel new` gets its own `AGENTS.md`. It says which files belong to the shop, how to add a feature under `custom/` and how to update by hand.
+A shop made with `baskrel new` gets its own `AGENTS.md`. It says which files belong to the shop, how to add a feature under `custom/` with its own tables and routes, and how to update by hand.
 
 Generated shops also include the opt-in [grouped picker crate and synthetic example](custom/grouped-picker/README.md). It is not connected to the shop; a store must supply and secure its own authoritative host before using it for orders.
 
@@ -243,7 +243,7 @@ cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 cargo +stable test --locked --workspace
 ```
 
-For browser checks, stop your preview and use Node.js 22+, npm and a local Chromium executable. The account browser checks and PostgreSQL tests also require the PostgreSQL server tools.
+For browser checks, stop your preview and use Node.js 22+, npm and a local Chromium executable. The account and live-edit browser checks and the ignored Rust tests also require the PostgreSQL server tools.
 
 ```sh
 cargo +stable build --locked
@@ -252,7 +252,7 @@ export SITE_CHROMIUM=/path/to/chromium
 node tests/browser.cjs
 node tests/accounts.cjs
 node tests/dev.cjs
-cargo +stable test --locked --lib --test commands --test database --test accounts --test storefront -- --ignored
+cargo +stable test --locked --lib --test commands --test database --test features --test storefront --test accounts -- --ignored
 ```
 
 ### Check the Grouped Product picker

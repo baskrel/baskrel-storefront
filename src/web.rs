@@ -44,15 +44,39 @@ struct Store {
 }
 
 pub fn router(products: Vec<Product>) -> Router {
-    configured(products, "Baskrel Supply", false, false, None, 1001)
+    configured(
+        products,
+        "Baskrel Supply",
+        false,
+        false,
+        None,
+        1001,
+        Router::new(),
+    )
 }
 
 pub fn headless(products: Vec<Product>) -> Router {
-    configured(products, "Baskrel Supply", false, true, None, 1001)
+    configured(
+        products,
+        "Baskrel Supply",
+        false,
+        true,
+        None,
+        1001,
+        Router::new(),
+    )
 }
 
 pub fn dev_router(products: Vec<Product>) -> Router {
-    configured(products, "Baskrel Supply", true, false, None, 1001)
+    configured(
+        products,
+        "Baskrel Supply",
+        true,
+        false,
+        None,
+        1001,
+        Router::new(),
+    )
 }
 
 pub fn configured(
@@ -62,6 +86,7 @@ pub fn configured(
     headless: bool,
     database: Option<Database>,
     next_order: u64,
+    features: Router,
 ) -> Router {
     build(
         products,
@@ -71,6 +96,7 @@ pub fn configured(
         database.map(Arc::new),
         next_order,
         None,
+        features,
     )
 }
 
@@ -110,6 +136,7 @@ pub fn account_shop_with_accounts(
         Some(db),
         next,
         Some(accounts),
+        Router::new(),
     ))
 }
 
@@ -127,9 +154,11 @@ pub fn account_demo(
         None,
         1001,
         Some(accounts),
+        Router::new(),
     )
 }
 
+#[expect(clippy::too_many_arguments)]
 fn build(
     products: Vec<Product>,
     name: &str,
@@ -138,6 +167,7 @@ fn build(
     database: Option<Arc<Database>>,
     next_order: u64,
     accounts: Option<accounts::Accounts>,
+    features: Router,
 ) -> Router {
     let enabled = accounts.is_some() && !headless;
     let views = pages::templates(dev, name, enabled);
@@ -181,10 +211,11 @@ fn build(
             authenticated_buyer,
         ));
     }
-    app.layer(middleware::from_fn(move |request, next| {
-        local_only(request, next, dev && !headless, enabled)
-    }))
-    .with_state(state)
+    app.with_state(state)
+        .merge(features)
+        .layer(middleware::from_fn(move |request, next| {
+            local_only(request, next, dev && !headless, enabled)
+        }))
 }
 
 // Project only the server-side identity. `current` rechecks standing in the

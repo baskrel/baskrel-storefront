@@ -1,6 +1,6 @@
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { cp, mkdtemp, readFile, rm } = require("node:fs/promises");
+const { cp, mkdtemp, readFile, rm, writeFile } = require("node:fs/promises");
 const { join, resolve } = require("node:path");
 const assert = require("node:assert/strict");
 const { createInterface } = require("node:readline");
@@ -9,6 +9,7 @@ const { chromium } = require("playwright-core");
 
 async function preview(t, mode, live = false) {
   const cwd = mode === "account-shop" ? await mkdtemp(resolve("target/account-shop-")) : undefined;
+  if (cwd) await writeFile(join(cwd, "baskrel.toml"), 'name = "Example"\ncatalogue = "demo"\nheadless = false\n');
   if (live) {
     for (const dir of ["assets", "templates"]) {
       await cp(dir, join(cwd, dir), { recursive: true });

@@ -33,6 +33,7 @@ test("live edits recover from errors and preserve cart and inventory", { timeout
   for (const dir of ["assets", "templates"]) {
     fs.cpSync(path.join(__dirname, "..", dir), path.join(cwd, dir), { recursive: true });
   }
+  fs.writeFileSync(path.join(cwd, "baskrel.toml"), 'name = "Example"\ncatalogue = "demo"\nheadless = false\n');
   const stop = await start(t, cwd, "dev");
   const browser = await chromium.launch({ executablePath: process.env.SITE_CHROMIUM });
   t.after(() => browser.close());

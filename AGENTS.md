@@ -6,7 +6,7 @@ Review the source before running it. Preserve existing files. Ask before install
 
 - **Disposable demo** — follow [Podman or Docker](README.md#try-the-woocommerce-demo-with-podman-or-docker) or use `cargo +stable run --locked -- import-demo` from the project root. These commands serve the embedded sample in memory regardless of the selected catalogue.
 - **Container shop** — use [Compose](README.md#keep-a-local-shop-with-compose) for live theme edits and PostgreSQL. A fresh template clone selects the sample. For a new empty shop set `catalogue = "empty"` in that fresh clone. The Compose volume and native database keep separate orders.
-- **Native shop** — check Git and stable Rust via rustup. From a fresh parent directory run `baskrel new my-store --json --non-interactive` with the requested catalogue option and enter the returned project path. Inside an existing project skip creation. Run `baskrel doctor --json --non-interactive`, then keep `baskrel dev --json --non-interactive` running in a separate terminal. Without the CLI, use `cargo +stable run --locked -- verify` and `cargo +stable run --locked -- dev --json` inside the project.
+- **Native shop** — check Git, stable Rust via rustup and the PostgreSQL server tools. From a fresh parent directory run `baskrel new my-store --json --non-interactive` with the requested catalogue option and enter the returned project path. Inside an existing project skip creation. Run `baskrel doctor --json --non-interactive`, then keep `baskrel dev --json --non-interactive` running in a separate terminal. Without the CLI, use `cargo +stable run --locked -- verify` and `cargo +stable run --locked -- dev --json` inside the project.
 
 Leave BASKREL_CONTAINER unset on native hosts. The image sets it to listen on all container interfaces. Publish port 4317 only on host loopback and avoid host networking.
 
@@ -33,7 +33,7 @@ Report the clickable URL, directory, storage mode, product count, verified stock
 
 ## Working on the store
 
-- Edit registered HTML, CSS and SVG files live in native dev or Compose. Restart after importing. Rebuild the container after Rust changes. Headless projects expose only the two JSON endpoints.
+- Edit registered HTML, CSS and SVG files live in native dev or Compose. Restart after importing. Rebuild the container after Rust changes. Headless projects expose the two JSON endpoints and any routes registered in `src/features.rs`.
 - With the CLI, preview a custom CSV before selection using `baskrel import woocommerce PATH --dry-run --json`. Report skipped rows and unsupported product types. Keep exports and private data out of Git.
 - Start behavior changes with a failing test. Implement the smallest fix, refactor and follow [verification steps](README.md#verify-changes). Use Conventional Commits.
 - Keep cents and stock exact. Preserve loopback-only access, escaped imported text, duplicate protection and stock checks. Never publish or connect a live store as part of local setup.

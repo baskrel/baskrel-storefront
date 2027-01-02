@@ -65,6 +65,7 @@ src/catalogue.rs
 src/database.rs
 src/database/acceptance.rs
 src/dev.rs
+src/features.rs
 src/lib.rs
 src/main.rs
 src/pages.rs
@@ -101,6 +102,7 @@ tests/commands.rs
 tests/container.sh
 tests/database.rs
 tests/dev.cjs
+tests/features.rs
 tests/legacy.csv
 tests/package-lock.json
 tests/package.json

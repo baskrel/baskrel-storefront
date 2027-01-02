@@ -34,19 +34,10 @@ impl Project {
     pub fn load() -> Result<Self, String> {
         let file = Path::new("baskrel.toml");
         if !file.try_exists().map_err(|e| e.to_string())? {
-            if Path::new("local/products.csv")
-                .try_exists()
-                .map_err(|e| e.to_string())?
-            {
-                return Err(
-                    "Found local/products.csv. Configure the catalogue in baskrel.toml.".into(),
-                );
-            }
-            return Ok(Self {
-                name: "Baskrel Supply".into(),
-                catalogue: "demo".into(),
-                headless: false,
-            });
+            return Err(
+                "Run this from a shop folder with a baskrel.toml. A container needs it mounted."
+                    .into(),
+            );
         }
         let source =
             fs::read_to_string(file).map_err(|e| format!("Cannot read baskrel.toml: {e}"))?;

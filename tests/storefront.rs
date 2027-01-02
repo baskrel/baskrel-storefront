@@ -123,6 +123,7 @@ async fn guest_checkout_needs_email_and_tracking_is_optional() {
         false,
         Some(db),
         1001,
+        axum::Router::new(),
     );
     let (cookie, start) = visit(&app).await;
     let add = format!("revision={start}&sku=mug&quantity=1");
@@ -174,6 +175,7 @@ async fn private_links_use_fragments_and_do_not_transfer_the_browser_receipt() {
         false,
         Some(db),
         1001,
+        axum::Router::new(),
     )
     .layer(axum::Extension(delivery));
     let (cookie, start) = visit(&app).await;

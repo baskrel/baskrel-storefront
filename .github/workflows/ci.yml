@@ -51,7 +51,7 @@ jobs:
           node tests/picker-browser.cjs
       - name: Verify PostgreSQL persistence and project generation
         run: |
-          cargo +stable test --locked --lib --test commands --test database --test storefront --test accounts -- --ignored --test-threads=1
+          cargo +stable test --locked --lib --test commands --test database --test features --test storefront --test accounts -- --ignored --test-threads=1
           cargo +stable fmt --manifest-path cli/Cargo.toml --all --check
           cargo +stable clippy --manifest-path cli/Cargo.toml --locked --all-targets -- -D warnings
           cargo +stable test --manifest-path cli/Cargo.toml --locked
