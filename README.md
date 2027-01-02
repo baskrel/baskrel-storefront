@@ -243,8 +243,6 @@ cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 cargo +stable test --locked --workspace
 ```
 
-After building the standalone image, run `sh tests/container.sh podman` or `sh tests/container.sh docker` to check demo stock and host validation on a temporary port.
-
 For browser checks, stop your preview and use Node.js 22+, npm and a local Chromium executable. The account browser checks and PostgreSQL tests also require the PostgreSQL server tools.
 
 ```sh
@@ -256,5 +254,31 @@ node tests/accounts.cjs
 node tests/dev.cjs
 cargo +stable test --locked --lib --test commands --test database --test accounts --test storefront -- --ignored
 ```
+
+### Check the Grouped Product picker
+
+Run from the workspace root with stable Rust via rustup, Node.js 22+, npm and installed Chrome. Replace the Chrome path if your executable is not called `google-chrome`.
+
+```sh
+npm ci --prefix tests --ignore-scripts --no-audit --no-fund
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+cargo +stable build --locked -p baskrel-grouped-picker --example synthetic
+export PICKER_SAMPLE="$CARGO_TARGET_DIR/debug/examples/synthetic"
+export SITE_CHROMIUM="$(command -v google-chrome)"
+test -x "$SITE_CHROMIUM" && node tests/picker-browser.cjs
+```
+
+Expect one passing test. If Chrome fails to launch, check `SITE_CHROMIUM`. If the test asks you to build the example, check `PICKER_SAMPLE` against the build directory. The test starts its own synthetic server on a temporary loopback port. It checks that editing one configuration leaves the other intact, not that a real shop can fulfil the order.
+
+### Check the disposable container
+
+CI gives the container its own job so a slow image build cannot use up the shop checks’ time. From the repository root with Docker running, a POSIX shell, `curl` and `grep`, run:
+
+```sh
+docker build -t baskrel-storefront .
+sh tests/container.sh docker
+```
+
+For Podman, replace `docker` with `podman` in both commands. The script uses a temporary loopback port and removes the container on exit. Exit zero means the demo started, the beanie had two units online and an unexpected Host header returned 403. A nonzero exit after a successful build points to the container run or these probes. This does not test Compose persistence.
 
 The original code is [MIT licensed](LICENSE). Keep the [WooCommerce license and notices](fixtures/LICENSE-WooCommerce.txt) with the sample.
