@@ -23,7 +23,8 @@ test("two configurations remain distinct when one is edited", { timeout: 45000 }
   assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   const browser = await chromium.launch({ executablePath: process.env.SITE_CHROMIUM });
   t.after(() => browser.close());
-  const page = await browser.newPage({ javaScriptEnabled: false });
+  const shopper = await browser.newContext({ javaScriptEnabled: false });
+  const page = await shopper.newPage();
   page.setDefaultTimeout(5000);
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto(origin + "/picker/box");
@@ -74,6 +75,7 @@ test("two configurations remain distinct when one is edited", { timeout: 45000 }
   await page.getByLabel("Apple", { exact: true }).fill("1");
   await page.getByRole("button", { name: "Update quote" }).click();
   let token = await page.locator('input[name="token"]').inputValue();
+  const appliedApple = token;
   const submit = (context, path) => context.request.post(origin + path, {
     headers: { Origin: origin }, form: { token },
   });
@@ -109,4 +111,48 @@ test("two configurations remain distinct when one is edited", { timeout: 45000 }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.ok(await page.getByLabel("Apple", { exact: true }).isVisible());
   }
+
+  await page.goto(origin + "/picker/cart");
+  const before = await entries.allInnerTexts();
+  const edit = await entries.first().getByRole("link", { name: "Edit" }).evaluate(link => link.href);
+  const pendingEdit = await page.context().newPage();
+  const stale = await page.context().newPage();
+  const fruit = (tab, name) => tab.getByLabel(name, { exact: true });
+  const update = tab => tab.getByRole("button", { name: "Update quote" }).click();
+  for (const tab of [page, pendingEdit, stale]) {
+    await tab.goto(tab === pendingEdit ? edit : origin + "/picker/box");
+    if (tab === pendingEdit) await fruit(tab, "Pear").fill("0");
+    await fruit(tab, "Apple").fill("1");
+    if (tab !== stale) {
+      await update(tab);
+      assert.ok(await tab.getByRole("heading", { name: "Reviewed selection" }).isVisible());
+    }
+  }
+  const control = origin + "/control/availability";
+  assert.equal((await page.request.post(control)).status(), 403);
+  assert.equal((await page.request.post(control, { headers: { Origin: origin } })).status(), 200);
+  for (const tab of [page, pendingEdit]) {
+    const [response] = await Promise.all([
+      tab.waitForResponse(origin + "/picker/box/add"),
+      tab.getByRole("button", { name: "Accept reviewed choices" }).click(),
+    ]);
+    assert.equal(response.status(), 409);
+    assert.match(await tab.getByRole("alert").innerText(), /unavailable/);
+  }
+  const [rejected] = await Promise.all([
+    stale.waitForResponse(origin + "/picker/box/quote"), update(stale),
+  ]);
+  assert.equal(rejected.status(), 422);
+  assert.match(await stale.getByRole("alert").innerText(), /unavailable/);
+  token = appliedApple;
+  assert.equal((await submit(page.context(), "/picker/box/add")).status(), 200);
+  await page.goto(origin + "/picker/cart");
+  assert.deepEqual(await entries.allInnerTexts(), before);
+  await page.goto(origin + "/picker/box");
+  assert.ok(await fruit(page, "Apple").isDisabled());
+  assert.ok(await page.getByText("Unavailable", { exact: true }).isVisible());
+  await add("Pear");
+  await page.goto(origin + "/picker/cart");
+  assert.equal(await entries.count(), 5);
+  assert.match(await entries.last().innerText(), /Pear/);
 });

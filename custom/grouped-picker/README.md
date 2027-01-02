@@ -22,6 +22,21 @@ changes the displayed terms. It uses a same-origin check and local sessions
 only for the example; a real application must supply its own production
 security and persistence.
 
+To try an availability conflict, select Apple and choose **Update quote**.
+Before accepting, run this in the example page's browser console:
+
+```js
+await fetch("/control/availability", { method: "POST" });
+```
+
+This same-origin, test-only control disables Apple for all sessions until
+restart. Accepting a pending Apple add or edit now returns HTTP 409 and
+leaves the cart unchanged. Reopen the picker or the cart's **Edit** link:
+Apple is disabled. Submitting Apple from an old form returns HTTP 422.
+Choose Pear, update the quote and accept it instead. Retrying an Apple
+request that already succeeded with the same token and session returns
+the original result without adding another entry.
+
 For the automated browser scenario, first build the example, install the
 browser test dependencies as described in the workspace README, and run:
 
@@ -34,7 +49,7 @@ node tests/picker-browser.cjs
 
 The test starts and stops its own example process. It exercises two
 configurations, an edit, separate browser sessions, simultaneous retries,
-conflicts and changed-price reacceptance. It does not verify a Core-backed
+availability conflicts and changed-price reacceptance. It does not verify a Core-backed
 host, real stock, payments or checkout.
 
 ## Connect an application

@@ -40,6 +40,7 @@ struct Data {
     carts: HashMap<String, Vec<Item>>,
     revisions: HashMap<String, u64>,
     reviews: HashMap<String, Review>,
+    apple_available: bool,
     price: u32,
 }
 
@@ -50,6 +51,7 @@ impl Default for Data {
             carts: HashMap::new(),
             revisions: HashMap::new(),
             reviews: HashMap::new(),
+            apple_available: true,
             price: 1200,
         }
     }
@@ -60,7 +62,14 @@ struct Sample {
     data: Mutex<Data>,
 }
 
-fn projection(price: u32, selected: bool) -> Product {
+impl Data {
+    fn available(&self, choice: &str) -> bool {
+        choice == "pear" || (choice == "apple" && self.apple_available)
+    }
+}
+
+fn projection(data: &Data, selected: bool) -> Product {
+    let price = data.price;
     Product {
         name: "Sample box".into(),
         price: format!("Total: ${}.{:02}", price / 100, price % 100),
@@ -83,12 +92,21 @@ fn projection(price: u32, selected: bool) -> Product {
             .into(),
             choices: ["Apple", "Pear"]
                 .into_iter()
-                .map(|label| Choice {
-                    id: label.to_lowercase(),
-                    label: label.into(),
-                    max: 1,
-                    availability: "Available".into(),
-                    groups: vec![],
+                .map(|label| {
+                    let id = label.to_lowercase();
+                    let available = data.available(&id);
+                    Choice {
+                        id,
+                        label: label.into(),
+                        max: if available { 1 } else { 0 },
+                        availability: if available {
+                            "Available"
+                        } else {
+                            "Unavailable"
+                        }
+                        .into(),
+                        groups: vec![],
+                    }
                 })
                 .collect(),
         }],
@@ -117,7 +135,7 @@ fn summary(item: &Item) -> String {
 
 impl Host for Sample {
     fn product(&self, _session: &SessionContext, id: &str) -> Option<Product> {
-        (id == "box").then(|| projection(self.data.lock().unwrap().price, false))
+        (id == "box").then(|| projection(&self.data.lock().unwrap(), false))
     }
 
     fn quote(
@@ -131,10 +149,10 @@ impl Host for Sample {
             return Err("Choose exactly one fruit.".into());
         }
         let path = &selections[0].path;
-        if path.len() != 2 || path[0] != "fruit" || !["apple", "pear"].contains(&path[1].as_str()) {
+        let mut data = self.data.lock().unwrap();
+        if path.len() != 2 || path[0] != "fruit" || !data.available(&path[1]) {
             return Err("That choice is unavailable.".into());
         }
-        let mut data = self.data.lock().unwrap();
         if let Some(entry) = entry
             && !data
                 .carts
@@ -159,7 +177,7 @@ impl Host for Sample {
             },
         );
         Ok(Quote {
-            product: projection(price, true),
+            product: projection(&data, true),
             token,
             summary: selection_summary(&path[1]),
         })
@@ -192,7 +210,7 @@ impl Host for Sample {
             .iter()
             .find(|item| item.id == entry)?;
         Some(Edit {
-            product: projection(data.price, true),
+            product: projection(&data, true),
             selections: selection(&item.choice),
         })
     }
@@ -211,12 +229,17 @@ impl Host for Sample {
                 summary: summary(item),
             };
         }
+        if !data.available(&review.choice) {
+            return CartResult::Conflict(
+                "That choice is unavailable. Review your choices again.".into(),
+            );
+        }
         if let Some(new_token) = &review.changed_token {
             let changed = data.reviews.get(new_token).unwrap();
             return CartResult::Changed {
                 previous: format!("${}.{:02}", review.price / 100, review.price % 100),
                 review: Quote {
-                    product: projection(changed.price, true),
+                    product: projection(&data, true),
                     token: new_token.clone(),
                     summary: selection_summary(&changed.choice),
                 },
@@ -236,7 +259,7 @@ impl Host for Sample {
             return CartResult::Changed {
                 previous: format!("${}.{:02}", review.price / 100, review.price % 100),
                 review: Quote {
-                    product: projection(changed.price, true),
+                    product: projection(&data, true),
                     token: new_token,
                     summary: selection_summary(&changed.choice),
                 },
@@ -340,6 +363,7 @@ async fn main() {
         authority: address.to_string(),
     };
     let control = sample.clone();
+    let availability = sample.clone();
     let app = Router::new()
         .route("/", get(|| async { Redirect::to("/picker/box") }))
         .route(
@@ -350,6 +374,13 @@ async fn main() {
                     sample.data.lock().unwrap().price = 1500;
                     StatusCode::OK
                 }
+            }),
+        )
+        .route(
+            "/control/availability",
+            post(move || async move {
+                availability.data.lock().unwrap().apple_available = false;
+                StatusCode::OK
             }),
         )
         .nest("/picker", router(sample))
