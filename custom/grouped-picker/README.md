@@ -92,6 +92,52 @@ show. The picker does not calculate any of those commerce values. Progress and
 availability reflect the last host projection, not unsubmitted edits; select
 **Update quote** to refresh them.
 
+### Configure repeated children independently
+
+A single `Choice` with `max: 2` has one set of nested controls. Use quantity
+two when both units share the same configuration. For independent copies,
+build a bounded set of sibling choices instead. For example, for product
+`10`, group `1`, let `child_20()` build a fresh projection of variant `20`
+with group `2` (choose `30` or `40`) and group `3` (choose `50` or `60`).
+Set group `1`'s `choices` to:
+
+```rust
+vec![
+    child_20().into_occurrence("a", "Box 1"),
+    child_20().into_occurrence("b", "Box 2"),
+]
+```
+
+Each call replaces the choice ID and label, prefixes its immediate group
+legends with the copy label and caps the maximum at one (zero stays disabled).
+The host chooses how many controls to offer. Bound the whole projection;
+do not expand stock quantities into controls. Repeat this pattern wherever
+deeper children need independent choices. A slot replaces a choice ID, so
+the same 64-ID path limit applies.
+
+For two required boxes, the host receives these positive `Selection.path`
+values (shown with `/` separators), each with quantity one:
+
+| Slot | Parent | Group 2 | Group 3 | Resolved child |
+| --- | --- | --- | --- | --- |
+| Box 1 | `1/a` | `1/a/2/30` | `1/a/3/50` | `20(30,50)` |
+| Box 2 | `1/b` | `1/b/2/40` | `1/b/3/60` | `20(40,60)` |
+
+Resolve each full path against the trusted projection for this shopper,
+product and entry. Both `a` and `b` map to `20` here. They are opaque
+placement IDs, not stock keys or canonical recipe IDs. Assemble each
+subtree under its own prefix **before** replacing slots with variants.
+Swapping `50` and `60` changes the recipe even though totals stay the same.
+
+Never trust posted IDs. Reject unknown, duplicate or stale placements,
+missing required slots, children without selected parents, invalid group
+choices and quantities above individual or combined limits. Zero quantities
+are omitted. Keep slot bindings stable across quote, changed terms and
+edit; return the same paths in `Edit` and `Changed`, and bind acceptance
+to the reviewed pairing. Do not recycle an old ID for a different placement.
+See `tests/nested.rs` (`independent_nested_pairings`) for the router
+round trip with a two-recipe fixture, not a production validator.
+
 ## Cart contract
 
 `cart` must return only the current session's entries. The picker lists them

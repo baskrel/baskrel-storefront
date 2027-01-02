@@ -13,10 +13,28 @@ use std::{collections::BTreeMap, fmt::Write, sync::Arc};
 pub struct Choice {
     pub id: String,
     pub label: String,
+    /// Units sharing one nested configuration. For independent copies use
+    /// separate sibling choices with [`Choice::into_occurrence`].
     pub max: u32,
     /// Host-provided availability text. A zero maximum disables this control.
     pub availability: String,
     pub groups: Vec<Group>,
+}
+
+impl Choice {
+    /// Project one independently configurable copy. Supply a stable, unique
+    /// sibling ID bound to this placement by the host, and a shopper-facing
+    /// copy label. The ID replaces the choice ID, adding no path components.
+    /// Build one choice per allowed slot; validate the combined limit at quote.
+    pub fn into_occurrence(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
+        self.id = id.into();
+        self.label = label.into();
+        self.max = self.max.min(1);
+        for group in &mut self.groups {
+            group.label = format!("{}: {}", self.label, group.label);
+        }
+        self
+    }
 }
 
 /// A group in a host-provided product projection.
